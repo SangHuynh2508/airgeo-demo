@@ -88,3 +88,11 @@ def test_isosceles_base_angles_are_shown_equal_and_still_sum_to_180():
 
 def test_trim_rounds_half_up_like_at_school():
     assert trim(0.5 * 1 * 2.17) == "1.09" and trim(2.675) == "2.68" and trim(1.005) == "1.01"
+
+
+
+def test_result_is_rounded_from_the_exact_value_and_keeps_the_addends_decimals():
+    tri = {"kind": "triangle", "pts": [(0.0, 0.0), (338.0, 0.0), (100.0, 450.0)]}       # AB 3.38, h 4.5 (tỉ lệ 100)
+    assert formula(tri, "area", 100, "cm")[1:] == ("½ · 3.38 · 4.5", "7.61 cm²")        # 7.605 -> 7.61, không 7.6
+    rect = {"kind": "rect", "pts": [(0.0, 0.0), (338.0, 0.0), (338.0, 1013.0), (0.0, 1013.0)]}
+    assert formula(rect, "perimeter", 100, "dm")[1:] == ("2 · (0.338 + 1.01)", "2.696 dm")   # đủ 3 chữ số lẻ

@@ -118,3 +118,15 @@ def test_area_lights_both_bases_and_angles_use_hats(monkeypatch):
     hats = [s for s in calls if len(s) > 4 and s[0] in "ABCD" and s[1:4] == " = "]
     assert len(hats) == 4 and sum(float(s[4:-1]) for s in hats) == pytest.approx(360)
     assert "h = 2" in calls and "S = ½ · (AB + CD) · h = " in calls
+
+
+
+def test_sideways_trapezoid_keeps_its_size():
+    from airgeo.geometry.shapes import _trap
+    pts = _trap([(300.0, 100.0), (302.0, 500.0), (600.0, 380.0), (603.0, 220.0)])   # 2 đáy gần dọc, ngược chiều
+    assert measure({"kind": "trap", "pts": pts})["area"] > 0.9 * (400 + 160) / 2 * 300
+
+
+def test_slightly_skewed_rectangle_stays_a_rectangle():
+    # cạnh phải lệch 15° (tay run), cặp trên / dưới song song: chưa đủ rõ để là hình thang
+    assert make_shape(_stroke([(200, 200), (600, 200), (654, 450), (200, 450)]))["kind"] == "rect"

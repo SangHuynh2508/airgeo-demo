@@ -60,8 +60,8 @@ def test_without_scale_only_the_selected_shape_shows_question_marks():
 
 
 def test_value_being_typed_shows_on_its_edge():
-    assert _texts(TRI, 100.0, editing=("BC", "7")) == [("AB", "3"), ("BC", "7_"), ("CA", "4")]
-    assert _texts(TRI, None, selected=True, editing=("AB", "")) == [("AB", "_"), ("BC", "?"), ("CA", "?")]
+    assert _texts(TRI, 100.0, editing=("BC", {"BC": "7"})) == [("AB", "3"), ("BC", "7_"), ("CA", "4")]
+    assert _texts(TRI, None, selected=True, editing=("AB", {"AB": ""})) == [("AB", "_"), ("BC", "?"), ("CA", "?")]
 
 
 def test_numbers_and_letters_stay_on_the_board_when_not_selected(monkeypatch):
@@ -103,3 +103,22 @@ def test_pressing_a_number_opens_the_panel_for_that_edge(press):
         _, _, (x, y), _ = edge_labels(c.board.get(1), 100.0, "cm", selected=True)[i]
         press(c, (x, y))
         assert c.panel.is_open and c.panel.focus == field, field
+
+
+
+def test_labels_stay_inside_the_frame_on_every_side(press):
+    from airgeo.ui.render import edge_labels
+    low = {"kind": "rect", "pts": [(700.0, 520.0), (1270.0, 520.0), (1270.0, 718.0), (700.0, 718.0)]}
+    for f, t, (x, y), (hw, hh) in edge_labels(low, 100.0, "cm", frame=(1280, 720)):
+        assert hw <= x <= 1280 - hw and hh <= y <= 720 - hh, (f, x, y)
+    tri = {"kind": "triangle", "pts": [(300.0, 718.0), (700.0, 718.0), (500.0, 500.0)]}   # kéo xuống sát đáy
+    c = _board(tri, "select")
+    _, _, (x, y), _ = edge_labels(c.board.get(1), 100.0, "cm", selected=True, frame=(1280, 720))[0]
+    press(c, (x, y))
+    assert c.panel.is_open and c.panel.focus == "AB"
+
+
+def test_values_typed_in_other_fields_stay_on_their_edges():
+    assert _texts(TRI, 100.0, editing=("BC", {"AB": "6", "BC": "", "CA": "4"})) == [("AB", "6"), ("BC", "_"), ("CA", "4")]
+    assert _texts(TRI, None, selected=True, editing=("CA", {"AB": "6", "BC": "", "CA": "5"})) == [
+        ("AB", "6"), ("BC", "?"), ("CA", "5_")]

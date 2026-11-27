@@ -21,7 +21,9 @@ CLOSED_GAP = 0.20       # khoảng hở 2 đầu mút / độ dài nét, nhỏ h
 APPROX_EPS = 0.04       # epsilon của approxPolyDP, tính theo chu vi
 CIRCLE_STRONG = 0.85    # circularity >= ngưỡng này -> hình tròn (trừ khi là tam giác)
 CIRCLE_WEAK = 0.75      # circularity >= ngưỡng này và >= 5 đỉnh -> hình tròn
-PARALLEL_DEG = 12.0     # 2 cạnh đối lệch hướng <= bấy nhiêu độ coi như song song (đúng 1 cặp -> hình thang)
+PARALLEL_DEG = 12.0     # 2 cạnh đối lệch hướng <= bấy nhiêu độ coi như song song
+TRAP_LEG_DEG = 22.0     # hình thang: cặp đáy song song, 2 cạnh bên lệch nhau > bấy nhiêu độ (giữa 2 ngưỡng: chữ nhật
+                        # vẽ run tay, lệch 15° vẫn là chữ nhật)
 
 
 def _line_diff(p, q, r, s):
@@ -67,9 +69,9 @@ def recognize(points):
         return {**_fit_circle(cnt, xy), "info": info}
     if v == 4:
         a = [(float(x), float(y)) for x, y in approx]
-        par = [_line_diff(a[0], a[1], a[3], a[2]) <= PARALLEL_DEG, _line_diff(a[1], a[2], a[0], a[3]) <= PARALLEL_DEG]
-        if par[0] != par[1]:                    # đúng 1 cặp cạnh đối song song: hình thang (2 cặp: chữ nhật)
-            return {"kind": "trap", "pts": a if par[0] else a[1:] + a[:1], "info": info}
+        d0, d1 = _line_diff(a[0], a[1], a[3], a[2]), _line_diff(a[1], a[2], a[0], a[3])
+        if min(d0, d1) <= PARALLEL_DEG and max(d0, d1) > TRAP_LEG_DEG:     # đúng 1 cặp cạnh đối song song
+            return {"kind": "trap", "pts": a if d0 <= d1 else a[1:] + a[:1], "info": info}
         box = cv2.boxPoints(cv2.minAreaRect(cnt))
         return {"kind": "rect", "pts": [tuple(p) for p in box], "info": info}
     return free

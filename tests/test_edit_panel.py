@@ -201,3 +201,16 @@ def test_hand_is_drawn_after_the_keypad():
     from airgeo import app
     src = inspect.getsource(app)
     assert src.index("draw_edit_panel(frame") < src.index("draw_hand(frame")
+
+
+
+def test_fitted_shape_and_its_labels_stay_clear_of_the_keypad():
+    from airgeo.ui.render import edge_labels, vertex_labels
+    c = Controller(Config(), 1280, 720)
+    c.board.shapes.append({"kind": "triangle", "pts": [(100.0, 500.0), (700.0, 500.0), (700.0, 200.0)], "id": 1})
+    c.board.fit(1, c.fit_box)
+    s = c.board.get(1)
+    left = min(r[0] for r in c.panel.key_rects.values())
+    rects = vertex_labels(np.zeros((720, 1280, 3), np.uint8), s)
+    rects += [(x - hw, y - hh, x + hw, y + hh) for _, _, (x, y), (hw, hh) in edge_labels(s, None, "cm", True)]
+    assert max(r[2] for r in rects) < left

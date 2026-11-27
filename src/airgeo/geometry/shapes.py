@@ -82,8 +82,11 @@ def _triangle(pts):
 def _trap(pts):
     """pts: cạnh 0 và cạnh 2 là 2 đáy (recognize). Trả về A B C D: A trái-dưới, B phải-dưới, C phải-trên, D trái-trên."""
     bottom, top = sorted([(pts[0], pts[1]), (pts[3], pts[2])], key=lambda e: e[0][1] + e[1][1], reverse=True)
-    (a, b), (d, c) = sorted(bottom), sorted(top)
-    u1, u2 = _unit(a, b), _unit(d, c)
+    (a, b), (d, c) = sorted(bottom), top
+    u1 = _unit(a, b)
+    if (c[0] - d[0]) * u1[0] + (c[1] - d[1]) * u1[1] < 0:            # đáy trên cùng chiều đáy dưới (đáy gần dọc:
+        d, c = c, d                                                   # xếp theo x thì 2 hướng ngược nhau, triệt tiêu)
+    u2 = _unit(d, c)
     u = _unit((0, 0), (u1[0] + u2[0], u1[1] + u2[1]))                # hướng chung của 2 đáy
 
     def onto(m, p):                                                   # chiếu p lên đường qua m theo hướng u

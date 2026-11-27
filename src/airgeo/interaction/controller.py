@@ -47,9 +47,10 @@ class Controller:
 
     @property
     def fit_box(self):
-        """Vùng đặt hình sau khi vẽ / nhập số đo: vùng vẽ trừ cột Tính bên phải, chừa lề cho nhãn."""
+        """Vùng đặt hình sau khi vẽ / nhập số đo: vùng vẽ trừ cột Tính / bàn phím số bên phải, chừa lề cho nhãn
+        (số trên cạnh phải không nằm dưới phím: bấm vào là chuyển ô, không gõ nhầm)."""
         m = FIT_MARGIN
-        return m, self.bounds[1] + FIT_TOP, self.tools["select"].menu_x - m, self.height - FIT_BOTTOM
+        return m, self.bounds[1] + FIT_TOP, min(self.tools["select"].menu_x, self.panel.left) - m, self.height - FIT_BOTTOM
 
     def dispatch(self, ev):
         if ev.kind == "down":

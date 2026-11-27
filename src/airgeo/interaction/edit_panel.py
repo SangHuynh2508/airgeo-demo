@@ -34,6 +34,7 @@ class EditPanel:
         kw = max(k, 48)                                          # khung 480: phím thấp thì rộng ra cho dễ trúng
         ok_w = int(kw * 1.4)
         x0 = self.W - 10 - ok_w - g - 3 * kw - 2 * g
+        self.left = x0                                           # mép trái bàn phím (vùng đặt hình chừa ra)
         self.key_rects = {ch: (x0 + (i % 3) * (kw + g), y0 + (i // 3) * (k + g),
                                x0 + (i % 3) * (kw + g) + kw, y0 + (i // 3) * (k + g) + k) for i, ch in enumerate(KEYS)}
         ax = x0 + 3 * (kw + g)
@@ -138,7 +139,8 @@ class EditPanel:
         else:
             from airgeo.ui.render import edge_labels    # render nhập controller -> nhập muộn tránh vòng lặp
             shape = ctl.board.get(self.shape_id)
-            for f, _, (x, y), (hw, hh) in edge_labels(shape, ctl.board.scale, ctl.board.unit, True) if shape else []:
+            labels = edge_labels(shape, ctl.board.scale, ctl.board.unit, True, frame=(self.W, self.H)) if shape else []
+            for f, _, (x, y), (hw, hh) in labels:
                 if f in self.fields and abs(ev.pos[0] - x) <= hw and abs(ev.pos[1] - y) <= hh:
                     self.focus_field(f)
                     return

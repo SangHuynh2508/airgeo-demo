@@ -96,7 +96,7 @@ class SelectTool:
         if shape is None:
             return None, None
         r = self.label_radius
-        for f, _, (x, y), (hw, hh) in edge_labels(shape, board.scale, board.unit, selected=True):
+        for f, _, (x, y), (hw, hh) in edge_labels(shape, board.scale, board.unit, True, frame=(self.width, self.height)):
             if (f and abs(pos[0] - x) <= max(hw, r) and abs(pos[1] - y) <= max(hh, r)
                     and math.dist(pos, (x, y)) < distance_to_shape(pos, shape)):
                 return shape, f

@@ -19,10 +19,10 @@ def fmt_length(px, scale, unit):
     return f"{trim(to_units(px, unit, scale))} {unit}"
 
 
-def trim(v):
+def trim(v, min_d=0):
     """Số gọn, bỏ 0 thừa: 2 chữ số thập phân (5, 2.4, 18.85); số nhỏ hơn 1 giữ 3 chữ số có nghĩa
-    để đổi sang dm / m không thành 0 (0.045, 0.0012)."""
-    d = 2 if abs(v) >= 1 or v == 0 else 2 - math.floor(math.log10(abs(v)))
+    để đổi sang dm / m không thành 0 (0.045, 0.0012). min_d: ít nhất bấy nhiêu chữ số lẻ (kết quả phép cộng)."""
+    d = max(min_d, 2 if abs(v) >= 1 or v == 0 else 2 - math.floor(math.log10(abs(v))))
     # làm tròn 5 lên như ở trường (1.085 -> 1.09); f"{:.2f}" làm trên số nhị phân 1.08499... -> 1.08
     q = Decimal(repr(v)).quantize(Decimal(1).scaleb(-d), ROUND_HALF_UP)
     return f"{q:f}".rstrip("0").rstrip(".")

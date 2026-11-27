@@ -57,4 +57,6 @@ def formula(shape, key, scale, unit):
     else:
         r = n(cur["r"])
         sub, val = (f"2π · {trim(r)}", 2 * math.pi * r) if per else (f"π · {trim(r)}²", math.pi * r * r)
-    return _FORMULAS[kind][key], sub, f"{trim(val)} {unit}" + ("" if per else "²")
+    # round(…, 9): bỏ sai số nhị phân (½ · 3.38 · 4.5 = 7.6049999… -> 7.61); phép cộng giữ đủ chữ số lẻ số hạng
+    dec = max(len(x.partition(".")[2]) for x in sub.replace("(", " ").replace(")", " ").split() if x[0].isdigit())
+    return _FORMULAS[kind][key], sub, f"{trim(round(val, 9), dec if per else 0)} {unit}" + ("" if per else "²")

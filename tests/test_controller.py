@@ -268,7 +268,7 @@ def test_drawn_shape_is_centered_and_enlarged(stroke):
 
 def test_fit_box_leaves_more_room_below_than_above():
     c = _ctl()
-    assert c.fit_box == (130, 90, c.tools["select"].menu_x - 130, 720 - 180)   # dưới hình: nhãn cạnh + công thức
+    assert c.fit_box == (130, 90, c.panel.left - 130, 720 - 180)   # phải: chừa bàn phím số; dưới: nhãn + công thức
     c.key(ord("t"), 0)
     assert c.fit_box[1] == c.toolbar.height + 90
 

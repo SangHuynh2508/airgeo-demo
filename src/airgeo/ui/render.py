@@ -100,10 +100,11 @@ def _outward(a, b, g):
     return (nx, ny) if nx * ((a[0] + b[0]) / 2 - g[0]) + ny * ((a[1] + b[1]) / 2 - g[1]) >= 0 else (-nx, -ny)
 
 
-def edge_labels(s, scale, unit, selected=False, editing=None):
+def edge_labels(s, scale, unit, selected=False, editing=None, frame=None):
     """Số ghi thẳng trên từng cạnh: [(ô, chữ, tâm, (nửa rộng, nửa cao))] theo thứ tự cạnh – nhìn là biết số của cạnh
     nào (A —3— B), không ghi "AB =". Có tỉ lệ: chỉ số (đơn vị ở viên công cụ góc dưới trái); chưa có: "?" trên hình
-    đang chọn (chỗ bấm để nhập), hình khác không ghi. editing = (ô, chữ đang gõ): ô đó hiện "7_".
+    đang chọn (chỗ bấm để nhập), hình khác không ghi. editing = (ô đang nhập, {ô: chữ đã gõ}): ô đang nhập hiện "7_",
+    ô khác hiện số đã gõ (chưa OK). frame = (W, H): viên không ra ngoài khung (chọn và bấm dùng cùng khung).
     Tâm viên: giữa cạnh, đẩy ra ngoài vừa đủ để cả viên cách nét LABEL_GAP; công cụ Chọn bấm theo đúng khung này."""
     if s["kind"] == "circle":
         (cx, cy), r = s["center"], s["radius"]
@@ -116,8 +117,8 @@ def edge_labels(s, scale, unit, selected=False, editing=None):
             items.append(("h", hpx, "h"))
     out = []
     for f, length, ab in items:
-        if editing and editing[0] == f:
-            t = editing[1] + "_"
+        if editing and f in editing[1]:
+            t = editing[1][f] + "_" if f == editing[0] else editing[1][f] or "?"
         elif scale is not None:
             t = trim(to_units(length, unit, scale))
         elif selected and f:
@@ -139,7 +140,8 @@ def edge_labels(s, scale, unit, selected=False, editing=None):
             (a, b), (nx, ny) = ab, _outward(*ab, g)
             off = LABEL_GAP + hw * abs(nx) + hh * abs(ny)
             x, y = (a[0] + b[0]) / 2 + nx * off, (a[1] + b[1]) / 2 + ny * off
-        out.append((f, t, (max(x, hw + 4), max(y, hh + 4)), (hw, hh)))    # cạnh sát mép trái / trên: không thò ra
+        W, H = frame or (math.inf, math.inf)
+        out.append((f, t, (min(max(x, hw + 4), W - hw - 4), min(max(y, hh + 4), H - hh - 4)), (hw, hh)))  # sát mép
     return out
 
 
@@ -241,8 +243,9 @@ def vertex_labels(img, s, angles=None, top=0, right=None, color=(255, 255, 255))
 def draw_labels(img, s, scale, unit, selected=False, editing=None, angles=False, top=0, right=None, lit=((), None)):
     """Chữ đỉnh (+ số đo góc nếu angles) và số trên cạnh của 1 hình. lit = (cạnh đang dùng trong công thức, màu):
     số trên các cạnh đó cùng màu cạnh. Trả về khung mọi viên (tay cầm xoay, công thức tránh)."""
-    rects = vertex_labels(img, s, shown_angles(s) if angles else None, top, right)
-    for i, (_, t, c, (hw, hh)) in enumerate(edge_labels(s, scale, unit, selected, editing)):
+    rects = vertex_labels(img, s, shown_angles(s) if angles and s["kind"] in POLYGONS else None, top, right)
+    frame = (img.shape[1], img.shape[0])
+    for i, (_, t, c, (hw, hh)) in enumerate(edge_labels(s, scale, unit, selected, editing, frame)):
         color = PRESS_COLOR if editing and t.endswith("_") else lit[1] if i in lit[0] else (255, 255, 255)
         _value(img, t, c, color)
         rects.append((c[0] - hw, c[1] - hh, c[0] + hw, c[1] + hh))
@@ -391,7 +394,7 @@ def _draw_selected(img, ctl, tool, shape):
         hc = AREA_COLOR if key == "area" else SELECT_COLOR
         dashed_line(img, top, foot, hc)
         cv2.circle(img, ip(foot), 4, hc, -1)
-    editing = (p.focus, p.values[p.focus]) if p.is_open and p.shape_id == shape["id"] else None
+    editing = (p.focus, p.values) if p.is_open and p.shape_id == shape["id"] else None
     if editing:                               # cạnh đang nhập sáng vàng (chữ nhật: cả 2 cạnh cùng ô)
         if shape["kind"] == "circle":
             c, r = shape["center"], shape["radius"]
