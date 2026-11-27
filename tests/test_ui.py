@@ -226,10 +226,10 @@ def test_angle_chips_drawn_are_kept_for_the_handle_to_avoid():
     from airgeo.ui.render import draw_tool_overlay
     c, sel = _selected(TRI_345, {"angles"})
     draw_tool_overlay(np.zeros((720, 1280, 3), np.uint8), c)
-    assert len(sel.avoid) == 6                       # 3 viên "Â = 60°" + 3 số trên cạnh
+    assert len(sel.avoid) == 9                       # 3 số cạnh + 3 chữ đỉnh + 3 số đo góc
     sel.show = set()
     draw_tool_overlay(np.zeros((720, 1280, 3), np.uint8), c)
-    assert len(sel.avoid) == 6                       # tắt Góc: vẫn chữ đỉnh + số cạnh
+    assert len(sel.avoid) == 6                       # tắt Góc: vẫn số cạnh + chữ đỉnh
 
 
 def test_hidden_toolbar_draws_only_a_small_tool_chip():
@@ -374,7 +374,7 @@ def _spy_text(monkeypatch):
     import airgeo.ui.render as render
     calls, real = [], render.put_text
 
-    def spy(img, lines, org, size=20, color=(255, 255, 255), bold=False):
+    def spy(img, lines, org, size=20, color=(255, 255, 255), bold=False, **kw):
         calls.append((" ".join(lines), size, bold))
         return real(img, lines, org, size, color, bold)
     monkeypatch.setattr(render, "put_text", spy)
@@ -393,7 +393,7 @@ def test_numbers_and_formulas_are_big_enough_for_the_back_row(monkeypatch):
     size = {s: (sz, b) for s, sz, b in calls}
     assert size["3"][0] >= 28                                            # số trên cạnh
     assert size["h = BC"][0] >= 28                                       # đường cao (vuông tại B: trùng BC)
-    assert min(sz for s, sz, _ in calls if re.match(r"[ABC] = ", s)) >= 28    # viên góc Â = 60°
+    assert min(sz for s, sz, _ in calls if re.fullmatch(r"\d+°", s)) >= 28   # số đo góc
     assert size["S = ½ · AB · h = "][0] >= 28                           # dòng công thức
     assert size["6 cm²"] == (36, True)                                   # kết quả: to nhất, đậm
     calls.clear()

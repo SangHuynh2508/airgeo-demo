@@ -23,7 +23,7 @@ def _spy(monkeypatch):
     import airgeo.ui.render as render
     calls, real = [], render.put_text
 
-    def spy(img, lines, org, size=20, color=(255, 255, 255), bold=False):
+    def spy(img, lines, org, size=20, color=(255, 255, 255), bold=False, **kw):
         calls.append((" ".join(lines), size, tuple(color), bold))
         return real(img, lines, org, size, color, bold)
     monkeypatch.setattr(render, "put_text", spy)

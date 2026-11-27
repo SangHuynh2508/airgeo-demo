@@ -101,7 +101,7 @@ def test_area_lights_both_bases_and_angles_use_hats(monkeypatch):
     from airgeo.ui.render import AREA_COLOR, draw_tool_overlay
     calls, real = [], render.put_text
 
-    def spy(img, lines, org, size=20, color=(255, 255, 255), bold=False):
+    def spy(img, lines, org, size=20, color=(255, 255, 255), bold=False, **kw):
         calls.append(" ".join(lines))
         return real(img, lines, org, size, color, bold)
     monkeypatch.setattr(render, "put_text", spy)
@@ -115,8 +115,9 @@ def test_area_lights_both_bases_and_angles_use_hats(monkeypatch):
     draw_tool_overlay(f, c)
     assert tuple(f[500, 450]) == AREA_COLOR and tuple(f[300, 410]) == AREA_COLOR      # đáy AB, CD
     assert tuple(f[400, 630]) != AREA_COLOR                                          # cạnh bên BC
-    hats = [s for s in calls if len(s) > 4 and s[0] in "ABCD" and s[1:4] == " = "]
-    assert len(hats) == 4 and sum(float(s[4:-1]) for s in hats) == pytest.approx(360)
+    angles = [s for s in calls if s.endswith("°")]
+    assert len(angles) == 4 and sum(float(s[:-1]) for s in angles) == pytest.approx(360)
+    assert {"A", "B", "C", "D"} <= set(calls)
     assert "h = 2" in calls and "S = ½ · (AB + CD) · h = " in calls
 
 

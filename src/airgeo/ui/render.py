@@ -10,7 +10,7 @@ import numpy as np
 
 from airgeo.geometry.construct import edges, trap_height
 from airgeo.geometry.formulas import formula, triangle_height
-from airgeo.geometry.hit import bbox
+from airgeo.geometry.hit import bbox, contains, distance_to_shape
 from airgeo.geometry.measure import POLYGONS, centroid, measure
 from airgeo.geometry.rotate import edge_angle
 from airgeo.geometry.shapes import is_right, shape_name
@@ -18,7 +18,7 @@ from airgeo.geometry.units import round_sum, to_units, trim
 from airgeo.gesture.pinch import draw_point
 from airgeo.tools.select import HANDLE_R, MENU_W
 from airgeo.tracking.hand_tracker import CONNECTIONS
-from airgeo.ui.text import _render, put_text, text_size
+from airgeo.ui.text import put_text, text_size
 
 FREE_COLOR = (255, 255, 255)
 SHAPE_COLOR = (0, 220, 255)
@@ -88,8 +88,8 @@ def draw_shape_halo(img, s, color, thickness):
 
 VALUE_SIZE = 28                       # cỡ chữ số đo trên hình (cạnh, góc, bán kính): đọc được từ cuối lớp
 LABEL_GAP = 10                        # px giữa nét cạnh và mép viên số
-LETTER_GAP = 6                        # px giữa đỉnh và mép viên tên đỉnh / số đo góc
-HAT = 7                               # chiều cao dấu mũ ^ trên tên đỉnh (Â = 60°)
+LETTER_GAP = 6                        # px giữa đỉnh và mép khung chữ tên đỉnh
+OUTLINE = 3                           # viền tối quanh chữ số trên hình (không nền đen: không che hình)
 ANGLE_R, RIGHT_MARK = 26, 16          # bán kính cung góc / cạnh ô vuông góc vuông (px)
 
 
@@ -127,7 +127,7 @@ def edge_labels(s, scale, unit, selected=False, editing=None, frame=None):
             continue
         t = "h = " + t if f == "h" else t
         w, h = text_size([t], VALUE_SIZE)
-        hw, hh = w / 2 + 10, h / 2 + 5                  # cả nền mờ (_value)
+        hw, hh = w / 2 + 10, h / 2 + 5                  # khung bấm (rộng hơn chữ cho dễ trúng)
         if ab is None:                                  # hình tròn: trên giữa bán kính vẽ ngang
             x, y = cx + r / 2, cy - LABEL_GAP - hh
         elif ab == "h":                                 # cạnh đường cao, lệch theo AB vào phía trong hình
@@ -146,9 +146,9 @@ def edge_labels(s, scale, unit, selected=False, editing=None, frame=None):
 
 
 def _value(img, s, center, color=(255, 255, 255)):
-    """Số đo s (chữ Pillow có dấu) trên nền tối, tâm ở center."""
+    """Số đo s (chữ Pillow có dấu) viền tối, không nền, tâm ở center."""
     w, h = text_size([s], VALUE_SIZE)
-    _label_chip(img, [s], (int(center[0] - w / 2), int(center[1] - h / 2)), VALUE_SIZE, color=color)
+    put_text(img, [s], (int(center[0] - w / 2), int(center[1] - h / 2)), VALUE_SIZE, color, outline=OUTLINE)
 
 
 def angle_chip_center(v, b, hw, hh, W, H, top=0, leader=LETTER_GAP):
@@ -201,7 +201,7 @@ def shown_angles(s):
 
 
 def draw_angles(img, s):
-    """Ký hiệu góc ở mọi đỉnh (tam giác, chữ nhật, thang). Số đo ghi ở viên tên đỉnh (vertex_labels: Â = 60°)."""
+    """Ký hiệu góc ở mọi đỉnh (tam giác, chữ nhật, thang). Số đo ghi trong góc (angle_values)."""
     if s["kind"] not in POLYGONS:
         return
     pts, angles = s["pts"], measure(s)["angles"]
@@ -209,46 +209,80 @@ def draw_angles(img, s):
         draw_angle(img, pts[i], pts[i - 1], pts[(i + 1) % len(pts)], angles[i])
 
 
-def vertex_labels(img, s, angles=None, top=0, right=None, color=(255, 255, 255)):
-    """Tên đỉnh A B C (D) sát đỉnh phía ngoài (theo phân giác ngoài), chữ 28 trên nền mờ. angles (số đã làm tròn):
-    "Â = 60°" như SGK – dấu mũ ^ vẽ tay trên tên đỉnh (font không có B̂, D̂; còn Â tiếng Việt là dấu thanh, khác dấu
-    mũ góc). Hình chữ nhật không ghi số góc (4 góc vuông: đã có ô vuông). Trả về khung các viên."""
+def vertex_labels(img, s, top=0, right=None, color=(255, 255, 255)):
+    """Tên đỉnh A B C (D) sát đỉnh phía ngoài (theo phân giác ngoài), chữ 28 viền tối – luôn hiện, cả khi bật Góc.
+    Trả về khung các chữ."""
     if s["kind"] not in POLYGONS:
         return []
     pts, rects = s["pts"], []
-    hat = angles is not None and s["kind"] != "rect"
     for i, v in enumerate(pts):
         name = "ABCD"[i]
-        t = f"{name} = {trim(angles[i])}°" if hat else name
-        w, h = text_size([t], VALUE_SIZE)
-        ink = np.nonzero(_render((name,), VALUE_SIZE).max(axis=1) > 0.5)[0]
-        extra = max(0, HAT + 4 - int(ink[0])) if hat else 0         # chỗ cho mũ trên chữ
-        hw, hh = w / 2 + 10, (h + 10 + extra) / 2
+        w, h = text_size([name], VALUE_SIZE)
+        hw, hh = w / 2 + 10, h / 2 + 5
         c = angle_chip_center(v, _bisector(v, pts[i - 1], pts[(i + 1) % len(pts)]), hw, hh,
                               right or img.shape[1], img.shape[0], top)
-        x0, y0, x1, y1 = (int(round(q)) for q in (c[0] - hw, c[1] - hh, c[0] + hw, c[1] + hh))
-        roi = img[max(y0, 0):max(y1, 0), max(x0, 0):max(x1, 0)]
-        roi[:] = (roi * 0.25).astype(np.uint8)
-        tx, ty = x0 + 10, y0 + 6 + extra
-        put_text(img, [t], (tx, ty), VALUE_SIZE, color)
-        if hat:
-            cols = np.nonzero(_render((name,), VALUE_SIZE).max(axis=0) > 0.5)[0]
-            base = ty + int(ink[0]) - 3
-            cv2.polylines(img, [np.array([(tx + cols[0], base), (tx + (cols[0] + cols[-1]) // 2, base - HAT),
-                                          (tx + cols[-1], base)], np.int32)], False, color, 2, cv2.LINE_AA)
-        rects.append((x0, y0, x1, y1))
+        _value(img, name, c, color)
+        rects.append((c[0] - hw, c[1] - hh, c[0] + hw, c[1] + hh))
     return rects
 
 
+def _overlaps(r, rects):
+    return any(r[0] < a[2] and a[0] < r[2] and r[1] < a[3] and a[1] < r[3] for a in rects)
+
+
+def angle_values(img, s, avoid=(), top=0, right=None):
+    """Số đo góc như hình vẽ SGK: "37°" nằm trong góc, ngay ngoài cung (cùng màu cung). Góc hẹp không đủ chỗ: số ra
+    ngoài hình cạnh đỉnh (né chữ đỉnh / số cạnh trong avoid), đường đứt nét trỏ từ cung ra số. Chữ nhật không ghi
+    (4 ô vuông đã đủ). Trả về [(chữ, khung, ra ngoài?)]."""
+    if s["kind"] not in POLYGONS or s["kind"] == "rect":
+        return []
+    pts, out, taken = s["pts"], [], list(avoid)
+    W, H = right or img.shape[1], img.shape[0]
+    for i, (v, a) in enumerate(zip(pts, shown_angles(s))):
+        p, n = pts[i - 1], pts[(i + 1) % len(pts)]
+        t = f"{trim(a)}°"
+        w, h = text_size([t], VALUE_SIZE)
+        hw, hh = w / 2 + 4, h / 2 + 2
+
+        def box(d, ux, uy):                                  # khung chữ, mép gần đỉnh cách đỉnh d theo hướng u
+            reach = min(hw / max(abs(ux), 1e-3), hh / max(abs(uy), 1e-3))
+            cx, cy = v[0] + ux * (d + reach), v[1] + uy * (d + reach)
+            return cx - hw, cy - hh, cx + hw, cy + hh
+
+        def ok(r):
+            return hw <= r[0] and r[2] <= W - 4 and top + 4 <= r[1] and r[3] <= H - 4 and not _overlaps(r, taken)
+        bx, by = _bisector(v, p, n)
+        corners = lambda r: ((r[0], r[1]), (r[2], r[1]), (r[0], r[3]), (r[2], r[3]))   # noqa: E731
+        inside = [box(d, bx, by) for d in range(ANGLE_R + 4, int(0.6 * min(math.dist(v, p), math.dist(v, n))), 4)]
+        rect = next((r for r in inside if ok(r) and all(contains(q, s) for q in corners(r))), None)
+        outside = rect is None
+        if outside:                                          # quanh đỉnh phía ngoài, lệch khỏi chữ đỉnh (phân giác ngoài)
+            cands = [box(d, math.cos(math.atan2(-by, -bx) + math.radians(rot)),
+                         math.sin(math.atan2(-by, -bx) + math.radians(rot)))
+                     for d in (ANGLE_R + 14, ANGLE_R + 44) for rot in (55, -55, 90, -90, 125, -125)]
+            rect = next((r for r in cands if ok(r) and not any(contains(q, s) for q in corners(r))
+                         and distance_to_shape(((r[0] + r[2]) / 2, (r[1] + r[3]) / 2), s) >= hh), cands[0])
+            arc = (v[0] + bx * ANGLE_R, v[1] + by * ANGLE_R)
+            tip = (min(max(arc[0], rect[0]), rect[2]), min(max(arc[1], rect[1]), rect[3]))
+            dashed_line(img, arc, tip, ANGLE_COLOR, 6)
+        put_text(img, [t], (int(rect[0] + 4), int(rect[1] + 2)), VALUE_SIZE, ANGLE_COLOR, outline=OUTLINE)
+        taken.append(rect)
+        out.append((t, rect, outside))
+    return out
+
+
 def draw_labels(img, s, scale, unit, selected=False, editing=None, angles=False, top=0, right=None, lit=((), None)):
-    """Chữ đỉnh (+ số đo góc nếu angles) và số trên cạnh của 1 hình. lit = (cạnh đang dùng trong công thức, màu):
-    số trên các cạnh đó cùng màu cạnh. Trả về khung mọi viên (tay cầm xoay, công thức tránh)."""
-    rects = vertex_labels(img, s, shown_angles(s) if angles and s["kind"] in POLYGONS else None, top, right)
+    """Số trên cạnh, chữ đỉnh (+ số đo góc trong góc nếu angles) của 1 hình. lit = (cạnh đang dùng trong công thức,
+    màu): số trên các cạnh đó cùng màu cạnh. Trả về khung mọi chữ (tay cầm xoay, công thức tránh)."""
+    rects = []
     frame = (img.shape[1], img.shape[0])
     for i, (_, t, c, (hw, hh)) in enumerate(edge_labels(s, scale, unit, selected, editing, frame)):
         color = PRESS_COLOR if editing and t.endswith("_") else lit[1] if i in lit[0] else (255, 255, 255)
         _value(img, t, c, color)
         rects.append((c[0] - hw, c[1] - hh, c[0] + hw, c[1] + hh))
+    rects += vertex_labels(img, s, top, right)
+    if angles:
+        rects += [r for _, r, _ in angle_values(img, s, rects, top, right)]
     return rects
 
 

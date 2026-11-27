@@ -21,7 +21,7 @@ def _spy(monkeypatch):
     import airgeo.ui.render as render
     calls, real = [], render.put_text
 
-    def spy(img, lines, org, size=20, color=(255, 255, 255), bold=False):
+    def spy(img, lines, org, size=20, color=(255, 255, 255), bold=False, **kw):
         calls.append(" ".join(lines))
         return real(img, lines, org, size, color, bold)
     monkeypatch.setattr(render, "put_text", spy)
@@ -71,29 +71,46 @@ def test_numbers_and_letters_stay_on_the_board_when_not_selected(monkeypatch):
     assert {"4", "5", "3", "A", "B", "C"} <= set(calls)
 
 
-def test_angles_use_hat_notation_at_the_vertex(monkeypatch):
+def test_angles_keep_vertex_letters_and_write_the_number_in_the_angle(monkeypatch):
     from airgeo.ui.render import draw_tool_overlay
     calls = _spy(monkeypatch)
     draw_tool_overlay(np.zeros((720, 1280, 3), np.uint8), _board(BIG, "select", {"angles"}))
-    assert {"A = 90°", "B = 37°", "C = 53°"} <= set(calls)
-    assert not any(s.startswith("góc") for s in calls)
+    assert {"A", "B", "C", "90°", "37°", "53°"} <= set(calls)                  # bật Góc: chữ đỉnh vẫn A B C
+    assert not any(" = " in s and "°" in s for s in calls)
 
 
-def test_hat_is_drawn_above_the_vertex_letter_only_with_angles():
-    from airgeo.ui.render import vertex_labels
-    a, b = np.zeros((720, 1280, 3), np.uint8), np.zeros((720, 1280, 3), np.uint8)
-    (x0, y0, x1, y1), = vertex_labels(a, BIG, angles=[90, 37, 53])[:1]
-    hat = a[int(y0):int(y0) + 9, int(x0):int(x0) + 34]                     # dải trên chữ A
-    (u0, v0, u1, v1), = vertex_labels(b, BIG)[:1]
-    assert hat.max() > 150 and b[int(v0):int(v0) + 9, int(u0):int(u1)].max() < 60
+def test_angle_number_sits_inside_the_angle_when_it_fits():
+    from airgeo.ui.render import angle_values
+    out = angle_values(np.zeros((720, 1280, 3), np.uint8), BIG)
+    assert [t for t, _, _ in out] == ["90°", "37°", "53°"]
+    for t, (x0, y0, x1, y1), outside in out:
+        assert not outside and all(contains(p, BIG) for p in ((x0, y0), (x1, y0), (x0, y1), (x1, y1))), t
+
+
+def test_narrow_angle_number_goes_outside_with_a_dashed_leader():
+    from airgeo.ui.render import angle_values, vertex_labels
+    thin = {"kind": "triangle", "pts": [(200.0, 400.0), (420.0, 400.0), (420.0, 360.0)]}   # A ~10°, cạnh BC 40 px
+    img = np.zeros((720, 1280, 3), np.uint8)
+    letters = vertex_labels(img, thin)
+    out = angle_values(img, thin, letters)
+    (t, (x0, y0, x1, y1), outside), = [o for o in out if o[0] == "10°"]
+    assert outside and not any(contains(p, thin) for p in ((x0, y0), (x1, y0), (x0, y1), (x1, y1)))
+    assert not any(a[0] < x1 and x0 < a[2] and a[1] < y1 and y0 < a[3] for a in letters)   # không đè chữ đỉnh
+
+
+def test_numbers_and_letters_have_no_dark_plate():
+    from airgeo.ui.render import draw_labels, edge_labels
+    img = np.full((720, 1280, 3), 128, np.uint8)
+    draw_labels(img, BIG, 100.0, "cm")
+    for _, _, (x, y), (hw, hh) in edge_labels(BIG, 100.0, "cm"):
+        assert tuple(img[int(y - hh + 2), int(x - hw + 2)]) == (128, 128, 128)      # góc viên: video giữ nguyên
 
 
 def test_vertex_labels_do_not_cover_the_shape():
     from airgeo.ui.render import vertex_labels
-    for angles in (None, [90, 37, 53]):
-        for x0, y0, x1, y1 in vertex_labels(np.zeros((720, 1280, 3), np.uint8), BIG, angles=angles):
-            assert distance_to_shape(((x0 + x1) / 2, (y0 + y1) / 2), BIG) >= min(x1 - x0, y1 - y0) / 2 - 2
-            assert not contains(((x0 + x1) / 2, (y0 + y1) / 2), BIG)
+    for x0, y0, x1, y1 in vertex_labels(np.zeros((720, 1280, 3), np.uint8), BIG):
+        assert distance_to_shape(((x0 + x1) / 2, (y0 + y1) / 2), BIG) >= min(x1 - x0, y1 - y0) / 2 - 2
+        assert not contains(((x0 + x1) / 2, (y0 + y1) / 2), BIG)
 
 
 def test_pressing_a_number_opens_the_panel_for_that_edge(press):
