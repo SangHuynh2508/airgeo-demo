@@ -2,7 +2,7 @@ import math
 
 import pytest
 
-from airgeo.geometry.construct import build, current_lengths, field_names, label_anchors
+from airgeo.geometry.construct import build, current_lengths, field_names
 from airgeo.geometry.measure import polygon_metrics
 
 def tri(c=(640.0, 250.0)):
@@ -63,16 +63,6 @@ def test_fields_and_current_lengths():
     assert field_names("triangle") == ["AB", "BC", "CA"] and field_names("rect") == ["dai", "rong"]
     assert field_names("free") == []
     assert current_lengths(tri()) == pytest.approx({"AB": 300, "BC": 250, "CA": 250})
-
-
-def test_label_anchors_sit_outside_the_triangle():
-    t = tri()
-    pts, (cx, cy) = t["pts"], centroid(t["pts"])
-    for i, (x, y) in enumerate(label_anchors(t).values()):
-        a, b = pts[i], pts[(i + 1) % 3]
-        mid = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
-        assert math.dist((x, y), (cx, cy)) > math.dist(mid, (cx, cy))
-    assert label_anchors({"kind": "free", "pts": [(0, 0), (1, 1)]}) == {}
 
 
 def test_free_stroke_cannot_be_rebuilt():

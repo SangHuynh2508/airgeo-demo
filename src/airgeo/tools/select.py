@@ -17,7 +17,7 @@ import math
 from airgeo.geometry.hit import bbox, contains, distance_to_shape
 from airgeo.geometry.rotate import SNAP_DEG, center, rotate_points, snap_delta
 
-# độ dài cạnh / bán kính luôn ghi trên nhãn cạnh (draw_selection) nên cột Tính chỉ còn góc, chu vi, diện tích
+# độ dài cạnh / bán kính luôn ghi trên cạnh (render.edge_labels) nên cột Tính chỉ còn góc, chu vi, diện tích
 MEASURES = {"triangle": ["angles", "perimeter", "area"],
             "rect": ["angles", "perimeter", "area"], "circle": ["perimeter", "area"]}
 MENU_W, MENU_H, MENU_GAP = 150, 44, 8
@@ -88,14 +88,16 @@ class SelectTool:
         return min(filter(free, near), key=lambda c: math.dist(c, ideal), default=ideal)
 
     def _label_at(self, board, pos):
-        """Ô số đo có viên nhãn dưới pos: cả mặt viên (khung do render dùng để vẽ), ít nhất label_radius quanh tâm."""
-        from airgeo.ui.render import side_chips     # render dùng hằng số của file này: nhập muộn tránh vòng lặp
+        """Ô số đo có viên nhãn dưới pos: cả mặt viên (khung do render dùng để vẽ), ít nhất label_radius quanh tâm.
+        Viên sát nét cạnh: chụm gần nét hơn gần tâm viên thì là cầm hình, không mở bảng."""
+        from airgeo.ui.render import edge_labels    # render dùng hằng số của file này: nhập muộn tránh vòng lặp
         shape = board.get(self.selected) if self.selected else None
         if shape is None:
             return None, None
         r = self.label_radius
-        for f, (_, (x, y), (hw, hh)) in side_chips(shape, board.scale, board.unit).items():
-            if abs(pos[0] - x) <= max(hw, r) and abs(pos[1] - y) <= max(hh, r):
+        for f, _, (x, y), (hw, hh) in edge_labels(shape, board.scale, board.unit, selected=True):
+            if (f and abs(pos[0] - x) <= max(hw, r) and abs(pos[1] - y) <= max(hh, r)
+                    and math.dist(pos, (x, y)) < distance_to_shape(pos, shape)):
                 return shape, f
         return shape, None
 

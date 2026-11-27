@@ -2,7 +2,8 @@
 import cv2
 import numpy as np
 
-from airgeo.ui.render import BUTTON_EDGE, BUTTON_HOVER, FIELD_LABELS, draw_button, ip
+from airgeo.geometry.construct import FIELD_LABELS
+from airgeo.ui.render import BUTTON_EDGE, BUTTON_HOVER, draw_button, ip
 from airgeo.ui.text import put_text, text_size
 
 TITLES = {"triangle": "Tam giác", "rect": "Hình chữ nhật", "circle": "Hình tròn"}

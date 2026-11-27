@@ -8,17 +8,17 @@ import math
 import cv2
 import numpy as np
 
-from airgeo.geometry.construct import FIELD_LABELS, current_lengths, label_anchors, label_edges
+from airgeo.geometry.construct import edges
 from airgeo.geometry.formulas import formula, triangle_height
 from airgeo.geometry.measure import centroid, measure
 from airgeo.geometry.rotate import edge_angle
 from airgeo.geometry.shapes import is_right, shape_name
-from airgeo.geometry.units import fmt_length, round_sum, trim
+from airgeo.geometry.units import round_sum, to_units, trim
 from airgeo.gesture.pinch import draw_point
 from airgeo.interaction.controller import PANEL_EXTRA
 from airgeo.tools.select import HANDLE_R, MENU_W
 from airgeo.tracking.hand_tracker import CONNECTIONS
-from airgeo.ui.text import put_text, text_size
+from airgeo.ui.text import _render, put_text, text_size
 
 FREE_COLOR = (255, 255, 255)
 SHAPE_COLOR = (0, 220, 255)
@@ -86,105 +86,155 @@ def draw_shape_halo(img, s, color, thickness):
     draw_shape(img, s, color, thickness)
 
 
-CHIP_W, CHIP_H = 56, 42               # nút nhãn cạnh (AB, dài, r...) quanh label_anchors; rộng thêm theo chữ
-
-
 VALUE_SIZE = 28                       # cỡ chữ số đo trên hình (cạnh, góc, bán kính): đọc được từ cuối lớp
-
-
-def side_chips(s, scale, unit):
-    """Nhãn cạnh bấm được: {ô: (dòng chữ, tâm, (nửa rộng, nửa cao))} – render vẽ, công cụ Chọn bấm theo cùng khung.
-    Chưa nhập số đo: tên cạnh (AB, dài, r); nhập rồi: "AB = 3 cm" để học sinh nối số với công thức (không bao giờ px).
-    Cạnh dốc (nhãn nằm bên cạnh) xuống 2 dòng "AB =" / "3 cm": viên hẹp, hình sát lề trái / cột Tính vẫn đủ chỗ."""
-    edges, texts, half = label_edges(s), {}, {}
-    for f, v in current_lengths(s).items():
-        name = FIELD_LABELS.get(f, f)
-        if scale is None:
-            lines = [name]
-        else:
-            a, b = edges.get(f, ((0, 0), (1, 0)))         # hình tròn: bán kính vẽ ngang
-            steep = abs(b[1] - a[1]) > abs(b[0] - a[0])
-            lines = [f"{name} =", fmt_length(v, scale, unit)] if steep else [f"{name} = {fmt_length(v, scale, unit)}"]
-        w, h = text_size(lines, VALUE_SIZE)
-        texts[f], half[f] = lines, (max(CHIP_W, w + 20) / 2, max(CHIP_H, h + 4) / 2)
-    anchors = label_anchors(s, half=half)
-    # cạnh dốc sát lề trái: viên 2 dòng không thò ra ngoài khung
-    return {f: (texts[f], (max(anchors[f][0], half[f][0] + 4), anchors[f][1]), half[f]) for f in texts}
+LABEL_GAP = 10                        # px giữa nét cạnh và mép viên số
+LETTER_GAP = 6                        # px giữa đỉnh và mép viên tên đỉnh / số đo góc
+HAT = 7                               # chiều cao dấu mũ ^ trên tên đỉnh (Â = 60°)
 ANGLE_R, RIGHT_MARK = 26, 16          # bán kính cung góc / cạnh ô vuông góc vuông (px)
-LEADER = 34                           # khoảng từ đỉnh tới mép viên số đo góc (đường chỉ)
 
 
-def _value(img, s, center):
+def _outward(a, b, g):
+    """Pháp tuyến đơn vị của cạnh ab, hướng ra xa điểm g (trọng tâm hình)."""
+    d = math.dist(a, b) or 1.0
+    nx, ny = -(b[1] - a[1]) / d, (b[0] - a[0]) / d
+    return (nx, ny) if nx * ((a[0] + b[0]) / 2 - g[0]) + ny * ((a[1] + b[1]) / 2 - g[1]) >= 0 else (-nx, -ny)
+
+
+def edge_labels(s, scale, unit, selected=False, editing=None):
+    """Số ghi thẳng trên từng cạnh: [(ô, chữ, tâm, (nửa rộng, nửa cao))] theo thứ tự cạnh – nhìn là biết số của cạnh
+    nào (A —3— B), không ghi "AB =". Có tỉ lệ: chỉ số (đơn vị ở viên công cụ góc dưới trái); chưa có: "?" trên hình
+    đang chọn (chỗ bấm để nhập), hình khác không ghi. editing = (ô, chữ đang gõ): ô đó hiện "7_".
+    Tâm viên: giữa cạnh, đẩy ra ngoài vừa đủ để cả viên cách nét LABEL_GAP; công cụ Chọn bấm theo đúng khung này."""
+    if s["kind"] == "circle":
+        (cx, cy), r = s["center"], s["radius"]
+        items = [("r", r, None)]
+    else:
+        g = centroid(s["pts"])
+        items = [(f, math.dist(a, b), (a, b)) for f, a, b in edges(s)]
+    out = []
+    for f, length, ab in items:
+        if editing and editing[0] == f:
+            t = editing[1] + "_"
+        elif scale is not None:
+            t = trim(to_units(length, unit, scale))
+        elif selected and f:
+            t = "?"
+        else:
+            continue
+        w, h = text_size([t], VALUE_SIZE)
+        hw, hh = w / 2 + 10, h / 2 + 5                  # cả nền mờ (_value)
+        if ab is None:                                  # hình tròn: trên giữa bán kính vẽ ngang
+            x, y = cx + r / 2, cy - LABEL_GAP - hh
+        else:
+            (a, b), (nx, ny) = ab, _outward(*ab, g)
+            off = LABEL_GAP + hw * abs(nx) + hh * abs(ny)
+            x, y = (a[0] + b[0]) / 2 + nx * off, (a[1] + b[1]) / 2 + ny * off
+        out.append((f, t, (max(x, hw + 4), max(y, hh + 4)), (hw, hh)))    # cạnh sát mép trái / trên: không thò ra
+    return out
+
+
+def _value(img, s, center, color=(255, 255, 255)):
     """Số đo s (chữ Pillow có dấu) trên nền tối, tâm ở center."""
     w, h = text_size([s], VALUE_SIZE)
-    _label_chip(img, [s], (int(center[0] - w / 2), int(center[1] - h / 2)), VALUE_SIZE)
+    _label_chip(img, [s], (int(center[0] - w / 2), int(center[1] - h / 2)), VALUE_SIZE, color=color)
 
 
-def angle_chip_center(v, b, hw, hh, W, H, top=0):
-    """Tâm viên số đo góc (nửa khung hw x hh) ở đỉnh v, b = phân giác trong (đơn vị): trên phân giác ngoài, đủ xa để
-    cả viên nằm ngoài đỉnh, giữ trong vùng vẽ (top = mép trên: không chui dưới dải nút). Đỉnh sát mép (bị kẹp ngược
+def angle_chip_center(v, b, hw, hh, W, H, top=0, leader=LETTER_GAP):
+    """Tâm viên tên đỉnh / số đo góc (nửa khung hw x hh) ở đỉnh v, b = phân giác trong (đơn vị): trên phân giác
+    ngoài, cách đỉnh leader px, giữ trong vùng vẽ (top = mép trên: không chui dưới dải nút). Đỉnh sát mép (bị kẹp ngược
     về đè đỉnh) thì đặt ngay trên / dưới đỉnh phía ngoài hình, không được thì ngang đỉnh phía ngoài, cuối cùng mới
     phía trong."""
     bx, by = b
-    reach = min(hw / max(abs(bx), 1e-3), hh / max(abs(by), 1e-3)) + LEADER
+    reach = min(hw / max(abs(bx), 1e-3), hh / max(abs(by), 1e-3)) + leader
     x = min(max(v[0] - bx * reach, hw + 4), W - hw - 4)
     y = min(max(v[1] - by * reach, top + hh + 4), H - hh - 4)
     if abs(x - v[0]) < hw + 6 and abs(y - v[1]) < hh + 6:
         out = 1 if -by > 0.1 else -1                            # phía ngoài hình theo chiều dọc
         side = (v[0] + (hw + 16) * (1 if bx <= 0 else -1), min(max(v[1], top + hh + 4), H - hh - 4))
-        for x, y in ((x, v[1] + out * (hh + LEADER)), side, (x, v[1] - out * (hh + LEADER))):
+        for x, y in ((x, v[1] + out * (hh + leader)), side, (x, v[1] - out * (hh + leader))):
             if hw + 4 <= x <= W - hw - 4 and top + hh + 4 <= y <= H - hh - 4:
                 break
     return x, y
 
 
-def draw_angle(img, v, p, n, angle, name=None, top=0, right=None):
-    """Ký hiệu góc tại đỉnh v (2 cạnh tới p, n) như SGK: góc vuông = ô vuông nhỏ, góc khác = cung tròn nhỏ.
-    Có name: viên "góc A = 60°" đặt ngoài hình theo phân giác ngoài, đường chỉ mảnh từ viên tới ký hiệu
-    (học sinh đọc được số mà số không đè lên hình); trả về khung viên (x0, y0, x1, y1), không có viên thì None."""
+def _bisector(v, p, n):
+    """Phân giác trong (đơn vị) của góc tại đỉnh v, 2 cạnh tới p, n."""
+    d1, d2 = math.dist(v, p) or 1.0, math.dist(v, n) or 1.0
+    bx, by = (p[0] - v[0]) / d1 + (n[0] - v[0]) / d2, (p[1] - v[1]) / d1 + (n[1] - v[1]) / d2
+    b = math.hypot(bx, by) or 1.0
+    return bx / b, by / b
+
+
+def draw_angle(img, v, p, n, angle):
+    """Ký hiệu góc tại đỉnh v (2 cạnh tới p, n) như SGK: góc vuông = ô vuông nhỏ, góc khác = cung tròn nhỏ."""
     d1, d2 = math.dist(v, p) or 1.0, math.dist(v, n) or 1.0
     u1 = ((p[0] - v[0]) / d1, (p[1] - v[1]) / d1)
     u2 = ((n[0] - v[0]) / d2, (n[1] - v[1]) / d2)
-    bx, by = u1[0] + u2[0], u1[1] + u2[1]
-    b = math.hypot(bx, by) or 1.0
-    bx, by = bx / b, by / b                       # phân giác trong (đơn vị)
     if is_right(angle):
         s = RIGHT_MARK
         corner = [(v[0] + s * u1[0], v[1] + s * u1[1]), (v[0] + s * (u1[0] + u2[0]), v[1] + s * (u1[1] + u2[1])),
                   (v[0] + s * u2[0], v[1] + s * u2[1])]
         cv2.polylines(img, [np.array([ip(q) for q in corner], np.int32)], False, ANGLE_COLOR, 2, cv2.LINE_AA)
-        mark = RIGHT_MARK * 1.41
     else:
         a1, a2 = math.degrees(math.atan2(u1[1], u1[0])), math.degrees(math.atan2(u2[1], u2[0]))
         sweep = (a2 - a1) % 360
         start = a1 if sweep <= 180 else a2
         cv2.ellipse(img, ip(v), (ANGLE_R, ANGLE_R), 0, start, start + min(sweep, 360 - sweep), ANGLE_COLOR, 2,
                     cv2.LINE_AA)
-        mark = ANGLE_R
-    if name is None:
+
+
+def shown_angles(s):
+    """Số đo góc hiện cho học sinh: làm tròn mà tổng vẫn đúng 180° / 360° (không 179 / 181)."""
+    return round_sum(measure(s)["angles"], 180 * (len(s["pts"]) - 2))
+
+
+def draw_angles(img, s):
+    """Ký hiệu góc ở mọi đỉnh (tam giác, chữ nhật). Số đo ghi ở viên tên đỉnh (vertex_labels: Â = 60°)."""
+    if s["kind"] not in ("triangle", "rect"):
         return
-    label = f"góc {name} = {trim(angle)}°"
-    w, h = text_size([label], VALUE_SIZE)
-    hw, hh = w / 2 + 10, h / 2 + 5                # nửa khung viên (cả nền tối)
-    c = angle_chip_center(v, (bx, by), hw, hh, right or img.shape[1], img.shape[0], top)
-    edge = min(hw / max(abs(c[0] - v[0]), 1e-3), hh / max(abs(c[1] - v[1]), 1e-3), 1.0)
-    start = (c[0] + (v[0] - c[0]) * edge, c[1] + (v[1] - c[1]) * edge)      # mép viên phía đỉnh
-    cv2.line(img, ip(start), ip((v[0] + bx * mark, v[1] + by * mark)), ANGLE_COLOR, 1, cv2.LINE_AA)
-    _value(img, label, c)
-    return c[0] - hw, c[1] - hh, c[0] + hw, c[1] + hh
+    pts, angles = s["pts"], measure(s)["angles"]
+    for i in range(len(pts)):
+        draw_angle(img, pts[i], pts[i - 1], pts[(i + 1) % len(pts)], angles[i])
 
 
-def draw_angles(img, s, top=0, right=None):
-    """Tam giác: ký hiệu + viên số đo từng góc. Hình chữ nhật: 4 góc vuông nên chỉ ô vuông, không ghi số.
-    right: mép phải cho viên số đo (trái bảng công thức / cột Tính). Trả về khung các viên số đo đã vẽ."""
+def vertex_labels(img, s, angles=None, top=0, right=None, color=(255, 255, 255)):
+    """Tên đỉnh A B C (D) sát đỉnh phía ngoài (theo phân giác ngoài), chữ 28 trên nền mờ. angles (số đã làm tròn):
+    "Â = 60°" như SGK – dấu mũ ^ vẽ tay trên tên đỉnh (font không có B̂, D̂; còn Â tiếng Việt là dấu thanh, khác dấu
+    mũ góc). Hình chữ nhật không ghi số góc (4 góc vuông: đã có ô vuông). Trả về khung các viên."""
     if s["kind"] not in ("triangle", "rect"):
         return []
-    pts, angles = s["pts"], measure(s)["angles"]
-    angles = round_sum(angles, 180 * (len(pts) - 2))     # số hiện cộng lại đúng 180° (không 179 / 181)
-    names = "ABC" if s["kind"] == "triangle" else [None] * 4
-    chips = [draw_angle(img, pts[i], pts[i - 1], pts[(i + 1) % len(pts)], angles[i], names[i], top, right)
-             for i in range(len(pts))]
-    return [r for r in chips if r]
+    pts, rects = s["pts"], []
+    hat = angles is not None and s["kind"] != "rect"
+    for i, v in enumerate(pts):
+        name = "ABCD"[i]
+        t = f"{name} = {trim(angles[i])}°" if hat else name
+        w, h = text_size([t], VALUE_SIZE)
+        ink = np.nonzero(_render((name,), VALUE_SIZE).max(axis=1) > 0.5)[0]
+        extra = max(0, HAT + 4 - int(ink[0])) if hat else 0         # chỗ cho mũ trên chữ
+        hw, hh = w / 2 + 10, (h + 10 + extra) / 2
+        c = angle_chip_center(v, _bisector(v, pts[i - 1], pts[(i + 1) % len(pts)]), hw, hh,
+                              right or img.shape[1], img.shape[0], top)
+        x0, y0, x1, y1 = (int(round(q)) for q in (c[0] - hw, c[1] - hh, c[0] + hw, c[1] + hh))
+        roi = img[max(y0, 0):max(y1, 0), max(x0, 0):max(x1, 0)]
+        roi[:] = (roi * 0.25).astype(np.uint8)
+        tx, ty = x0 + 10, y0 + 6 + extra
+        put_text(img, [t], (tx, ty), VALUE_SIZE, color)
+        if hat:
+            cols = np.nonzero(_render((name,), VALUE_SIZE).max(axis=0) > 0.5)[0]
+            base = ty + int(ink[0]) - 3
+            cv2.polylines(img, [np.array([(tx + cols[0], base), (tx + (cols[0] + cols[-1]) // 2, base - HAT),
+                                          (tx + cols[-1], base)], np.int32)], False, color, 2, cv2.LINE_AA)
+        rects.append((x0, y0, x1, y1))
+    return rects
+
+
+def draw_labels(img, s, scale, unit, selected=False, editing=None, angles=False, top=0, right=None):
+    """Chữ đỉnh (+ số đo góc nếu angles) và số trên cạnh của 1 hình. Trả về khung mọi viên (tay cầm xoay tránh)."""
+    rects = vertex_labels(img, s, shown_angles(s) if angles else None, top, right)
+    for _, t, c, (hw, hh) in edge_labels(s, scale, unit, selected, editing):
+        _value(img, t, c, PRESS_COLOR if editing and t.endswith("_") else (255, 255, 255))
+        rects.append((c[0] - hw, c[1] - hh, c[0] + hw, c[1] + hh))
+    return rects
 
 
 def draw_canvas(frame, shapes, cur):
@@ -242,34 +292,6 @@ ERASE_COLOR = (0, 0, 255)        # đỏ: hình sắp bị xóa
 MEASURE_LABELS = {"angles": "Góc", "perimeter": "Chu vi", "area": "Diện tích"}
 
 
-def draw_letters(img, s, color, avoid=()):
-    """Tên đỉnh A, B, C (D) cách đỉnh 24 px ra phía ngoài (hình to nhỏ đều sát đỉnh); bỏ chữ nào bị viên số đo góc
-    (avoid: khung các viên) đè lên – viên đã ghi "góc A" thì vẫn đọc được tên đỉnh."""
-    if s["kind"] not in ("triangle", "rect"):
-        return
-    pts = s["pts"]
-    cx, cy = centroid(pts)
-    for name, (x, y) in zip("ABCD", pts):
-        d = math.hypot(x - cx, y - cy) or 1.0
-        lx, ly = x + (x - cx) / d * 24, y + (y - cy) / d * 24          # tâm chữ (chữ cao ~20 px)
-        if not any(x0 - 12 <= lx <= x1 + 12 and y0 - 12 <= ly <= y1 + 12 for x0, y0, x1, y1 in avoid):
-            text(img, name, ip((lx - 7, ly + 7)), 0.7, color)
-
-
-def draw_selection(img, s, color=SELECT_COLOR, scale=None, unit="cm", letters=True):
-    """Viền nổi bật hình đang chọn (đỏ khi sắp xóa); tên đỉnh (letters); hình tròn có đường
-    bán kính; nhãn cạnh bấm được để sửa số đo, ghi "AB = 3 cm" khi đã có tỉ lệ."""
-    draw_shape_halo(img, s, color, 6)
-    if letters:
-        draw_letters(img, s, color)
-    if s["kind"] == "circle":
-        c, r = s["center"], s["radius"]
-        cv2.line(img, ip(c), ip((c[0] + r, c[1])), color, 2, cv2.LINE_AA)
-        cv2.circle(img, ip(c), 4, color, -1, cv2.LINE_AA)
-    for lines, (x, y), (hw, hh) in side_chips(s, scale, unit).values():
-        draw_button(img, (x - hw, y - hh, x + hw, y + hh), lines, scale=VALUE_SIZE / 36)
-
-
 def draw_rotation_handle(img, shape, tool):
     """Chấm tay cầm xoay nối với góc khung bao; đang xoay thì vẽ đường từ tâm tới tay + góc nghiêng cạnh đầu."""
     h = tool.handle(shape)
@@ -317,32 +339,44 @@ def draw_trash(img, near=False):
 
 
 def draw_tool_overlay(img, ctl):
-    """Hình đang chọn (công cụ Chọn) hoặc hình dưới con trỏ sắp bị xóa (công cụ Xóa)."""
-    tool = ctl.tools[ctl.tool]
-    sid = getattr(tool, "selected", None) or getattr(tool, "hovered", None)
-    shape = ctl.board.get(sid) if sid else None
-    if shape is None:
-        return
-    if ctl.tool == "select":
-        angles = "angles" in tool.show
-        draw_selection(img, shape, ERASE_COLOR if tool.near_trash else SELECT_COLOR, ctl.board.scale,
-                       ctl.board.unit, letters=False)
-        # chu vi / diện tích nằm trong bảng công thức; khung viên góc giữ lại để tay cầm xoay không đè lên
-        tool.avoid = draw_angles(img, shape, ctl.bounds[1], tool.menu_x - PANEL_EXTRA) if angles else []
-        draw_letters(img, shape, SELECT_COLOR, tool.avoid)
-        name = shape_name(shape)                  # tên hình làm tiêu đề cột Tính, căn phải theo cột
-        w, _ = text_size([name], 22, True)
-        _label_chip(img, [name], (tool.menu_x + MENU_W - w - 10, tool.menu_y - 40), 22, bold=True)
-        for k, rect in tool.menu(shape):
-            draw_button(img, rect, MEASURE_LABELS[k], on=k in tool.show)
-        if shape["kind"] == "triangle" and "area" in tool.show:
-            draw_height(img, shape["pts"], ctl.board.scale, ctl.board.unit)
-        draw_formulas(img, shape, tool, ctl.board.scale, ctl.board.unit)
-        draw_rotation_handle(img, shape, tool)
-        if tool._dragging and not tool.rotation:
-            draw_trash(img, tool.near_trash)
-    else:
-        draw_shape_halo(img, shape, ERASE_COLOR, 6)
+    """Nhãn mọi hình trên bảng (chữ đỉnh, số trên cạnh – không cần chọn mới thấy); hình đang chọn (công cụ Chọn) có
+    thêm viền, góc, cột Tính, công thức; hình dưới con trỏ sắp bị xóa (công cụ Xóa) viền đỏ."""
+    tool, b = ctl.tools[ctl.tool], ctl.board
+    sel = tool.selected if ctl.tool == "select" else None
+    hov = getattr(tool, "hovered", None) if ctl.tool == "erase" else None
+    for shape in b.shapes:
+        if shape["id"] == sel:
+            _draw_selected(img, ctl, tool, shape)
+            continue
+        if shape["id"] == hov:
+            draw_shape_halo(img, shape, ERASE_COLOR, 6)
+        draw_labels(img, shape, b.scale, b.unit, top=ctl.bounds[1])
+
+
+def _draw_selected(img, ctl, tool, shape):
+    b, p = ctl.board, ctl.panel
+    draw_shape_halo(img, shape, ERASE_COLOR if tool.near_trash else SELECT_COLOR, 6)
+    if shape["kind"] == "circle":
+        c, r = shape["center"], shape["radius"]
+        cv2.line(img, ip(c), ip((c[0] + r, c[1])), SELECT_COLOR, 2, cv2.LINE_AA)
+        cv2.circle(img, ip(c), 4, SELECT_COLOR, -1, cv2.LINE_AA)
+    angles = "angles" in tool.show
+    if angles:
+        draw_angles(img, shape)
+    if shape["kind"] == "triangle" and "area" in tool.show:
+        draw_height(img, shape["pts"], b.scale, b.unit)
+    editing = (p.focus, p.values[p.focus]) if p.is_open and p.shape_id == shape["id"] else None
+    # khung các viên giữ lại để tay cầm xoay không đè lên
+    tool.avoid = draw_labels(img, shape, b.scale, b.unit, True, editing, angles, ctl.bounds[1], tool.menu_x)
+    name = shape_name(shape)                  # tên hình làm tiêu đề cột Tính, căn phải theo cột
+    w, _ = text_size([name], 22, True)
+    _label_chip(img, [name], (tool.menu_x + MENU_W - w - 10, tool.menu_y - 40), 22, bold=True)
+    for k, rect in tool.menu(shape):
+        draw_button(img, rect, MEASURE_LABELS[k], on=k in tool.show)
+    draw_formulas(img, shape, tool, b.scale, b.unit)
+    draw_rotation_handle(img, shape, tool)
+    if tool._dragging and not tool.rotation:
+        draw_trash(img, tool.near_trash)
 
 
 # Bảng công thức: tiêu đề vàng nhỏ, công thức trắng, thế số xám (phụ), kết quả đậm và lớn hơn (dòng cần đọc)
@@ -371,7 +405,7 @@ def draw_height(img, pts, scale=None, unit="cm"):
     dashed_line(img, c, foot, SELECT_COLOR)
     cv2.circle(img, ip(foot), 4, SELECT_COLOR, -1)
     label = ("h = BC" if math.dist(foot, b) < 1 else "h = CA" if math.dist(foot, a) < 1
-             else "h" if scale is None else f"h = {fmt_length(h, scale, unit)}")
+             else "h" if scale is None else f"h = {trim(to_units(h, unit, scale))}")
     # viên nằm cạnh đường cao, lệch theo AB vào phía trong tam giác: đường cao trùng cạnh thì không đè nhãn cạnh
     m = ((c[0] + foot[0]) / 2, (c[1] + foot[1]) / 2)
     g = centroid(pts)
@@ -425,13 +459,13 @@ def draw_formulas(img, shape, tool, scale, unit):
 POSE_LABELS = {"draw": "Vẽ", "select": "Chọn", "erase": "Xóa", "undo": "Hoàn tác", "menu": "Menu"}
 
 
-def _label_chip(img, lines, org, size, bold=False):
+def _label_chip(img, lines, org, size, bold=False, color=(255, 255, 255)):
     """Khối chữ trên nền tối (đọc được trên mọi nền camera)."""
     w, h = text_size(lines, size, bold)
     x, y = org
     roi = img[max(y - 6, 0):max(y + h + 4, 0), max(x - 10, 0):max(x + w + 10, 0)]
     roi[:] = (roi * 0.25).astype(np.uint8)
-    put_text(img, lines, (x, y), size, bold=bold)
+    put_text(img, lines, (x, y), size, color, bold)
 
 
 def draw_pose_progress(img, pos, progress):

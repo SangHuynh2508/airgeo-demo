@@ -55,8 +55,13 @@ def test_key_c_clears_without_confirmation(stroke):
 
 import pytest  # noqa: E402
 
-from airgeo.geometry.construct import label_anchors  # noqa: E402
+from airgeo.ui.render import edge_labels  # noqa: E402
 from airgeo.geometry.measure import polygon_metrics  # noqa: E402
+
+
+def _label(c, field):
+    """Tâm số trên cạnh field của hình đầu tiên (chỗ áp 2 ngón để mở bảng nhập)."""
+    return next(p for f, _, p, _ in edge_labels(c.board.shapes[0], c.board.scale, c.board.unit, True) if f == field)
 
 
 def _ctl_with_selected_triangle(press):
@@ -70,13 +75,13 @@ def _ctl_with_selected_triangle(press):
 
 def test_pressing_side_label_opens_panel(press):
     c = _ctl_with_selected_triangle(press)
-    press(c, label_anchors(c.board.shapes[0])["BC"])
+    press(c, _label(c, "BC"))
     assert c.panel.is_open and c.panel.focus == "BC"
 
 
 def test_open_panel_owns_pinches_and_keys(press, stroke):
     c = _ctl_with_selected_triangle(press)
-    press(c, label_anchors(c.board.shapes[0])["AB"])
+    press(c, _label(c, "AB"))
     c.set_tool("draw")
     stroke(c, [(50, 650), (100, 650), (150, 650)])      # bảng đang mở: chụm không vẽ
     assert len(c.board.shapes) == 1
@@ -87,7 +92,7 @@ def test_open_panel_owns_pinches_and_keys(press, stroke):
 
 def test_type_3_4_5_gives_right_triangle(press):
     c = _ctl_with_selected_triangle(press)
-    press(c, label_anchors(c.board.shapes[0])["AB"])
+    press(c, _label(c, "AB"))
     for code in b"3\t4\t5\r":
         c.key(code, 0)
     m = polygon_metrics(c.board.shapes[0]["pts"])
@@ -97,7 +102,7 @@ def test_type_3_4_5_gives_right_triangle(press):
 
 def test_clear_closes_panel(press):
     c = _ctl_with_selected_triangle(press)
-    press(c, label_anchors(c.board.shapes[0])["AB"])
+    press(c, _label(c, "AB"))
     c.key(ord("c"), 0)
     assert not c.panel.is_open and c.board.shapes == []
 
@@ -317,7 +322,7 @@ def test_key_y_and_menu_item_redo_with_messages(stroke):
 
 def test_edit_measurement_and_clear_undo_then_redo(press):
     c = _ctl_with_selected_triangle(press)
-    press(c, label_anchors(c.board.shapes[0])["AB"])
+    press(c, _label(c, "AB"))
     for code in b"3\t4\t5\r":
         c.key(code, 0)
     scale, pts = c.board.scale, list(c.board.shapes[0]["pts"])

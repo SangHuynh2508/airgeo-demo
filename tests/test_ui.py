@@ -1,5 +1,7 @@
-import pytest
 import math
+import re
+
+import pytest
 from helpers import place_tri
 import cv2
 import numpy as np
@@ -96,11 +98,12 @@ def test_edit_panel_and_side_labels_paint(press):
 
 
 def test_selected_circle_shows_its_radius():
-    from airgeo.ui.render import draw_selection
-    circle = {"kind": "circle", "pts": [], "center": (600, 300), "radius": 80, "raw": []}
+    from airgeo.ui.render import draw_tool_overlay
+    circle = {"kind": "circle", "pts": [], "center": (600.0, 300.0), "radius": 80.0}
     frame = draw_canvas(np.zeros((720, 1280, 3), np.uint8), [circle], None)
     assert not frame[300, 600:660].any()             # chưa chọn: chỉ có đường tròn
-    draw_selection(frame, circle)
+    c, _ = _selected(circle, set())
+    draw_tool_overlay(frame, c)
     assert frame[300, 600:660].any(axis=1).all()     # chọn: tâm + đường bán kính
 
 
@@ -225,10 +228,10 @@ def test_angle_chips_drawn_are_kept_for_the_handle_to_avoid():
     from airgeo.ui.render import draw_tool_overlay
     c, sel = _selected(TRI_345, {"angles"})
     draw_tool_overlay(np.zeros((720, 1280, 3), np.uint8), c)
-    assert len(sel.avoid) == 3
+    assert len(sel.avoid) == 6                       # 3 viên "Â = 60°" + 3 số trên cạnh
     sel.show = set()
     draw_tool_overlay(np.zeros((720, 1280, 3), np.uint8), c)
-    assert sel.avoid == []
+    assert len(sel.avoid) == 6                       # tắt Góc: vẫn chữ đỉnh + số cạnh
 
 
 def test_hidden_toolbar_draws_only_a_small_tool_chip():
@@ -311,44 +314,15 @@ def test_column_title_is_the_shape_name(press):
     assert frame[y0:sel.menu_y - 4, sel.menu_x + 100:sel.menu_x + 150].any()   # tên dài, căn phải theo cột
 
 
-def test_side_chips_show_names_until_measured_then_name_equals_value():
-    from airgeo.ui.render import side_chips
-
-    def lines(s, scale):
-        return {f: chip[0] for f, chip in side_chips(s, scale, "cm").items()}
-    rect = {"kind": "rect", "pts": [(100.0, 100.0), (550.0, 100.0), (550.0, 400.0), (100.0, 400.0)]}
-    assert lines(rect, None) == {"dai": ["dài"], "rong": ["rộng"]}
-    # học sinh nối số trên hình với công thức; cạnh dốc (nhãn nằm cạnh bên) xuống 2 dòng cho viên hẹp
-    assert lines(rect, 50.0) == {"dai": ["dài = 9 cm"], "rong": ["rộng =", "6 cm"]}
-    tri = {"kind": "triangle", "pts": [(0.0, 0.0), (300.0, 0.0), (0.0, 400.0)]}
-    assert lines(tri, 100.0) == {"AB": ["AB = 3 cm"], "BC": ["BC =", "5 cm"], "CA": ["CA =", "4 cm"]}
-    circle = {"kind": "circle", "pts": [], "center": (300.0, 300.0), "radius": 100.0}
-    assert lines(circle, 50.0) == {"r": ["r = 2 cm"]}
-    chips = side_chips(rect, 50.0, "cm")          # 2 cạnh bằng nhau: nhãn ở cạnh trên / trái, xa cột Tính và mép dưới
-    assert chips["dai"][1][1] < 100 and chips["rong"][1][0] < 100
-
-
 def test_whole_side_chip_face_opens_the_panel(press):
-    from airgeo.ui.render import side_chips
+    from airgeo.ui.render import edge_labels
     c, sel = _selected(TRI_345, set())
     c.board.fit(1, c.fit_box)
-    c.board.scale = math.dist(*c.board.get(1)["pts"][:2]) / 3
-    _, (x, y), (hw, hh) = side_chips(c.board.get(1), c.board.scale, "cm")["AB"]
-    press(c, (x + hw - 6, y))                                   # mép viên "AB = 3 cm", xa tâm hơn 25 px
+    c.board.scale = math.dist(*c.board.get(1)["pts"][:2]) / 30
+    _, t, (x, y), (hw, hh) = edge_labels(c.board.get(1), c.board.scale, "cm", True)[0]
+    assert t == "30"
+    press(c, (x + hw - 4, y))                                   # mép viên "30", xa tâm hơn 25 px
     assert c.panel.is_open and c.panel.focus == "AB"
-
-
-def test_triangle_angle_values_sit_outside_with_a_leader():
-    from airgeo.ui.render import draw_angles
-    tri = {"kind": "triangle", "pts": [(300, 500), (700, 500), (300, 200)], "raw": []}   # vuông A, ~37° B, ~53° C
-    frame = np.zeros((720, 1280, 3), np.uint8)
-    draw_angles(frame, tri)
-    inside = np.zeros((720, 1280), np.uint8)
-    cv2.fillPoly(inside, [np.array(tri["pts"], np.int32)], 1)
-    ys, xs = np.nonzero(frame.any(axis=2) & (inside == 0))
-    assert (xs > 740).any()                                                          # viên góc B ngoài hình
-    assert (ys > 520).any() and (xs < 280).any()                                     # viên góc A (90°) ngoài hình
-    assert frame[503:508, 710:714].any()                         # đường chỉ đi qua đỉnh B ra ngoài theo phân giác ngoài
 
 
 def test_rect_angles_are_only_square_marks():
@@ -357,23 +331,6 @@ def test_rect_angles_are_only_square_marks():
     draw_angles(frame, {"kind": "rect", "pts": [(400, 300), (800, 300), (800, 500), (400, 500)], "raw": []})
     ys, xs = np.nonzero(frame.any(axis=2))
     assert len(xs) and xs.min() >= 398 and xs.max() <= 802 and ys.min() >= 298 and ys.max() <= 502
-
-
-def test_vertex_letters_can_be_hidden():
-    from airgeo.ui.render import draw_selection
-    tri = {"kind": "triangle", "pts": [(300.0, 500.0), (700.0, 500.0), (300.0, 200.0)]}
-    a, b = np.zeros((720, 1280, 3), np.uint8), np.zeros((720, 1280, 3), np.uint8)
-    draw_selection(a, tri)
-    draw_selection(b, tri, letters=False)
-    assert a[505:525, 270:295].any() and not b[505:525, 270:295].any()    # chữ A cạnh đỉnh (300, 500)
-
-
-def test_vertex_letters_stay_with_angles_unless_a_chip_covers_them():
-    from airgeo.ui.render import draw_letters
-    tri = {"kind": "triangle", "pts": [(300.0, 500.0), (700.0, 500.0), (300.0, 200.0)]}
-    a = np.zeros((720, 1280, 3), np.uint8)
-    draw_letters(a, tri, (255, 255, 255), [(260, 500, 300, 530)])        # viên góc A đè chỗ chữ A
-    assert not a[505:525, 270:295].any() and a[505:525, 710:735].any()   # bỏ A, giữ B
 
 
 def test_cursor_is_big_and_filled_while_pinching():
@@ -399,15 +356,15 @@ def test_height_chip_reads_its_value_or_names_the_side_it_lies_on(monkeypatch):
     draw_height(frame, [(300.0, 500.0), (700.0, 500.0), (450.0, 200.0)], None, "cm")
     draw_height(frame, [(300.0, 500.0), (600.0, 500.0), (600.0, 100.0)], 100.0, "cm")   # vuông tại B
     draw_height(frame, [(300.0, 500.0), (600.0, 500.0), (300.0, 100.0)], None, "cm")    # vuông tại A
-    assert [(s, sz) for s, sz, _ in calls] == [("h = 3 cm", VALUE_SIZE), ("h", VALUE_SIZE), ("h = BC", VALUE_SIZE),
+    assert [(s, sz) for s, sz, _ in calls] == [("h = 3", VALUE_SIZE), ("h", VALUE_SIZE), ("h = BC", VALUE_SIZE),
                                                ("h = CA", VALUE_SIZE)]
 
 
 def test_angle_chip_pushed_back_on_screen_moves_off_the_vertex():
-    from airgeo.ui.render import angle_chip_center
+    from airgeo.ui.render import LETTER_GAP, angle_chip_center
     hw, hh = 70, 17
     x, y = angle_chip_center((640, 360), (1.0, 0.0), hw, hh, 1280, 720)
-    assert (x, y) == (640 - hw - 34, 360)                              # bình thường: theo phân giác ngoài
+    assert (x, y) == (640 - hw - LETTER_GAP, 360)                      # bình thường: theo phân giác ngoài
     for v, b in (((110, 360), (1.0, 0.0)), ((1170, 360), (-1.0, 0.0)), ((640, 40), (0.0, 1.0))):
         x, y = angle_chip_center(v, b, hw, hh, 1280, 720)
         assert not (x - hw - 4 <= v[0] <= x + hw + 4 and y - hh - 4 <= v[1] <= y + hh + 4), v
@@ -436,9 +393,9 @@ def test_numbers_and_formulas_are_big_enough_for_the_back_row(monkeypatch):
     calls = _spy_text(monkeypatch)
     draw_tool_overlay(np.zeros((720, 1280, 3), np.uint8), c)
     size = {s: (sz, b) for s, sz, b in calls}
-    assert size["AB = 3 cm"][0] >= 28                                    # nhãn cạnh
+    assert size["3"][0] >= 28                                            # số trên cạnh
     assert size["h = BC"][0] >= 28                                       # đường cao (vuông tại B: trùng BC)
-    assert min(sz for s, sz, _ in calls if s.startswith("góc")) >= 28    # viên góc
+    assert min(sz for s, sz, _ in calls if re.match(r"[ABC] = ", s)) >= 28    # viên góc Â = 60°
     assert size["P = AB + BC + CA"][0] >= 26                                # dòng công thức
     assert size["= 12 cm"] == (34, True)                               # dòng kết quả: to nhất, đậm
     calls.clear()
@@ -449,7 +406,7 @@ def test_numbers_and_formulas_are_big_enough_for_the_back_row(monkeypatch):
 @pytest.mark.parametrize("shape", [TRI_345, {"kind": "rect", "pts": [(0.0, 0.0), (600.0, 0.0), (600.0, 300.0),
                                                                    (0.0, 300.0)]}])   # chữ nhật 2:1: tiêu đề bảng dài
 def test_big_formula_panel_stays_in_frame_and_off_the_fitted_shape(shape):
-    from airgeo.ui.render import draw_formulas, side_chips
+    from airgeo.ui.render import draw_formulas, edge_labels
     for toolbar in (False, True):
         c, sel = _selected(shape, {"angles", "perimeter", "area"})
         if toolbar:
@@ -458,7 +415,7 @@ def test_big_formula_panel_stays_in_frame_and_off_the_fitted_shape(shape):
         s = c.board.get(1)
         x0, y0, x1, y1 = draw_formulas(np.zeros((720, 1280, 3), np.uint8), s, sel, 100.0, "cm")
         assert x0 >= 0 and y1 <= 720 - 40 and x1 <= 1280
-        right = max([p[0] for p in s["pts"]] + [x + hw for _, (x, _), (hw, _) in side_chips(s, 100.0, "cm").values()])
+        right = max([p[0] for p in s["pts"]] + [x + hw for _, _, (x, _), (hw, _) in edge_labels(s, 100.0, "cm")])
         assert x0 > right, (toolbar, x0, right)
 
 
@@ -479,14 +436,14 @@ def test_cursor_shape_tells_which_gesture_presses():
 
 
 def test_strokes_get_a_dark_halo_on_a_bright_wall():
-    from airgeo.ui.render import draw_selection
+    from airgeo.ui.render import SELECT_COLOR, draw_shape_halo
     white = np.full((200, 400, 3), 255, np.uint8)
     line = {"kind": "triangle", "pts": [(50, 100), (350, 100), (200, 190)], "id": 1}   # cạnh đáy y = 100
     out = draw_canvas(white, [line], [(50, 160), (350, 160)])
     assert out[100, 200].max() > 200 and out[160, 200].min() > 200      # nét vẫn sáng
     assert out[104, 200].max() < 80 and out[163, 200].max() < 80        # viền tối sát nét (không có: 153)
     sel = np.full((200, 400, 3), 255, np.uint8)
-    draw_selection(sel, line)
+    draw_shape_halo(sel, line, SELECT_COLOR, 6)
     assert sel[105, 120].max() < 80                                     # viền hình đang chọn cũng có quầng tối
 
 
@@ -507,19 +464,18 @@ def test_ok_is_primary_with_thick_border_not_a_selected_fill():
 
 
 def test_big_side_chips_do_not_sit_on_their_edge():
-    from airgeo.geometry.construct import label_edges
-    from airgeo.ui.render import side_chips
+    from airgeo.ui.render import edge_labels
     wide_rect = {"kind": "rect", "pts": [(100.0, 100.0), (500.0, 100.0), (500.0, 300.0), (100.0, 300.0)]}
     left_leg = {"kind": "triangle", "pts": [(100.0, 500.0), (500.0, 500.0), (100.0, 300.0)]}   # CA dọc sát lề trái
     for shape in (TRI_345, wide_rect, left_leg):
         c, _ = _selected(shape, set())
         c.board.fit(1, c.fit_box)
         s = c.board.get(1)
-        pts, edges = s["pts"], label_edges(s)
-        for f, (_, (x, y), (hw, hh)) in side_chips(s, math.dist(*pts[:2]) / 3, "cm").items():
+        pts = s["pts"]
+        for i, (f, _, (x, y), (hw, hh)) in enumerate(edge_labels(s, math.dist(*pts[:2]) / 3, "cm")):
             assert 0 <= x - hw and x + hw <= 1280 and 0 <= y - hh and y + hh <= 720, (f, x, y)   # trong khung
             hw, hh = hw + 6, hh + 6                                              # + nửa nét viền và quầng
-            a, b = edges[f]
+            a, b = pts[i], pts[(i + 1) % len(pts)]
             for k in range(101):
                 px, py = a[0] + (b[0] - a[0]) * k / 100, a[1] + (b[1] - a[1]) * k / 100
                 assert not (abs(px - x) < hw and abs(py - y) < hh), (shape["kind"], f, (px, py))
@@ -547,7 +503,7 @@ def test_angle_chips_stay_left_of_the_measure_column_and_formula_panel():
 
 
 def test_steep_left_edge_label_stays_inside_the_frame():
-    from airgeo.ui.render import side_chips
+    from airgeo.ui.render import edge_labels
     s = {"kind": "triangle", "pts": [(900.0, 182.0), (130.0, 318.0), (144.0, 448.0)]}      # cạnh BC gần đứng sát lề trái
-    for lines, (x, y), (hw, hh) in side_chips(s, 50.0, "cm").values():
+    for _, lines, (x, y), (hw, hh) in edge_labels(s, 50.0, "cm"):
         assert x - hw >= 0, (lines, x - hw)

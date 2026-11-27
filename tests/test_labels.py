@@ -1,0 +1,105 @@
+"""Số đo ghi thẳng trên cạnh, chữ đỉnh, ký hiệu góc Â = 60° (góp ý giảng viên 2, 3, 4)."""
+import math
+
+import numpy as np
+
+from airgeo.config import Config
+from airgeo.geometry.hit import contains, distance_to_shape
+from airgeo.interaction.controller import Controller
+
+TRI = {"kind": "triangle", "pts": [(0.0, 0.0), (300.0, 0.0), (0.0, 400.0)]}          # tỉ lệ 100: AB 3, BC 5, CA 4
+BIG = {"kind": "triangle", "pts": [(300.0, 500.0), (700.0, 500.0), (300.0, 200.0)]}  # vuông A, B ~37°, C ~53°
+RECT = {"kind": "rect", "pts": [(100.0, 100.0), (550.0, 100.0), (550.0, 400.0), (100.0, 400.0)]}
+
+
+def _texts(s, scale, **kw):
+    from airgeo.ui.render import edge_labels
+    return [(f, t) for f, t, _, _ in edge_labels(s, scale, "cm", **kw)]
+
+
+def _spy(monkeypatch):
+    import airgeo.ui.render as render
+    calls, real = [], render.put_text
+
+    def spy(img, lines, org, size=20, color=(255, 255, 255), bold=False):
+        calls.append(" ".join(lines))
+        return real(img, lines, org, size, color, bold)
+    monkeypatch.setattr(render, "put_text", spy)
+    return calls
+
+
+def _board(shape, tool="draw", show=()):
+    c = Controller(Config(), 1280, 720)
+    c.board.shapes.append(dict(shape, id=1))
+    c.board.scale = 100.0
+    c.do(tool)
+    if tool == "select":
+        c.tools["select"].selected, c.tools["select"].show = 1, set(show)
+    return c
+
+
+def test_edges_show_plain_numbers_without_names_or_units():
+    assert _texts(TRI, 100.0) == [("AB", "3"), ("BC", "5"), ("CA", "4")]
+    assert _texts(RECT, 50.0) == [("dai", "9"), ("rong", "6"), ("dai", "9"), ("rong", "6")]     # đủ 4 cạnh
+    assert _texts({"kind": "circle", "pts": [], "center": (300.0, 300.0), "radius": 100.0}, 50.0) == [("r", "2")]
+
+
+def test_number_sits_beside_the_middle_of_its_edge_outside_the_shape():
+    from airgeo.ui.render import edge_labels
+    pts = BIG["pts"]
+    for i, (f, t, (x, y), (hw, hh)) in enumerate(edge_labels(BIG, 100.0, "cm")):
+        a, b = pts[i], pts[(i + 1) % 3]
+        mid = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+        assert not contains((x, y), BIG) and math.dist((x, y), mid) <= max(hw, hh) + 20, (f, (x, y), mid)
+        assert distance_to_shape((x, y), BIG) >= min(hw, hh), f          # viên không đè lên nét cạnh
+
+
+def test_without_scale_only_the_selected_shape_shows_question_marks():
+    assert _texts(TRI, None) == []
+    assert _texts(TRI, None, selected=True) == [("AB", "?"), ("BC", "?"), ("CA", "?")]
+
+
+def test_value_being_typed_shows_on_its_edge():
+    assert _texts(TRI, 100.0, editing=("BC", "7")) == [("AB", "3"), ("BC", "7_"), ("CA", "4")]
+    assert _texts(TRI, None, selected=True, editing=("AB", "")) == [("AB", "_"), ("BC", "?"), ("CA", "?")]
+
+
+def test_numbers_and_letters_stay_on_the_board_when_not_selected(monkeypatch):
+    from airgeo.ui.render import draw_tool_overlay
+    calls = _spy(monkeypatch)
+    draw_tool_overlay(np.zeros((720, 1280, 3), np.uint8), _board(BIG))      # công cụ Vẽ, không chọn hình
+    assert {"4", "5", "3", "A", "B", "C"} <= set(calls)
+
+
+def test_angles_use_hat_notation_at_the_vertex(monkeypatch):
+    from airgeo.ui.render import draw_tool_overlay
+    calls = _spy(monkeypatch)
+    draw_tool_overlay(np.zeros((720, 1280, 3), np.uint8), _board(BIG, "select", {"angles"}))
+    assert {"A = 90°", "B = 37°", "C = 53°"} <= set(calls)
+    assert not any(s.startswith("góc") for s in calls)
+
+
+def test_hat_is_drawn_above_the_vertex_letter_only_with_angles():
+    from airgeo.ui.render import vertex_labels
+    a, b = np.zeros((720, 1280, 3), np.uint8), np.zeros((720, 1280, 3), np.uint8)
+    (x0, y0, x1, y1), = vertex_labels(a, BIG, angles=[90, 37, 53])[:1]
+    hat = a[int(y0):int(y0) + 9, int(x0):int(x0) + 34]                     # dải trên chữ A
+    (u0, v0, u1, v1), = vertex_labels(b, BIG)[:1]
+    assert hat.max() > 150 and b[int(v0):int(v0) + 9, int(u0):int(u1)].max() < 60
+
+
+def test_vertex_labels_do_not_cover_the_shape():
+    from airgeo.ui.render import vertex_labels
+    for angles in (None, [90, 37, 53]):
+        for x0, y0, x1, y1 in vertex_labels(np.zeros((720, 1280, 3), np.uint8), BIG, angles=angles):
+            assert distance_to_shape(((x0 + x1) / 2, (y0 + y1) / 2), BIG) >= min(x1 - x0, y1 - y0) / 2 - 2
+            assert not contains(((x0 + x1) / 2, (y0 + y1) / 2), BIG)
+
+
+def test_pressing_a_number_opens_the_panel_for_that_edge(press):
+    from airgeo.ui.render import edge_labels
+    for shape, i, field in ((BIG, 1, "BC"), (RECT, 2, "dai")):              # chữ nhật: cạnh dưới cũng là "dài"
+        c = _board(shape, "select")
+        _, _, (x, y), _ = edge_labels(c.board.get(1), 100.0, "cm", selected=True)[i]
+        press(c, (x, y))
+        assert c.panel.is_open and c.panel.focus == field, field
