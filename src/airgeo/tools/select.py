@@ -113,7 +113,8 @@ class SelectTool:
         if ev.kind == "down":
             measure = self._menu_at(board, ev.pos)
             if measure:
-                self.show ^= {measure}
+                other = {"perimeter": "area", "area": "perimeter"}.get(measure)   # 1 công thức dưới hình
+                self.show = (self.show ^ {measure}) - {other}
                 self._grab = None
                 return
             h = self.handle(board.get(self.selected)) if self.selected else None

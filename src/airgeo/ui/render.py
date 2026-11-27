@@ -10,12 +10,12 @@ import numpy as np
 
 from airgeo.geometry.construct import edges
 from airgeo.geometry.formulas import formula, triangle_height
+from airgeo.geometry.hit import bbox
 from airgeo.geometry.measure import centroid, measure
 from airgeo.geometry.rotate import edge_angle
 from airgeo.geometry.shapes import is_right, shape_name
 from airgeo.geometry.units import round_sum, to_units, trim
 from airgeo.gesture.pinch import draw_point
-from airgeo.interaction.controller import PANEL_EXTRA
 from airgeo.tools.select import HANDLE_R, MENU_W
 from airgeo.tracking.hand_tracker import CONNECTIONS
 from airgeo.ui.text import _render, put_text, text_size
@@ -228,11 +228,13 @@ def vertex_labels(img, s, angles=None, top=0, right=None, color=(255, 255, 255))
     return rects
 
 
-def draw_labels(img, s, scale, unit, selected=False, editing=None, angles=False, top=0, right=None):
-    """Chữ đỉnh (+ số đo góc nếu angles) và số trên cạnh của 1 hình. Trả về khung mọi viên (tay cầm xoay tránh)."""
+def draw_labels(img, s, scale, unit, selected=False, editing=None, angles=False, top=0, right=None, lit=((), None)):
+    """Chữ đỉnh (+ số đo góc nếu angles) và số trên cạnh của 1 hình. lit = (cạnh đang dùng trong công thức, màu):
+    số trên các cạnh đó cùng màu cạnh. Trả về khung mọi viên (tay cầm xoay, công thức tránh)."""
     rects = vertex_labels(img, s, shown_angles(s) if angles else None, top, right)
-    for _, t, c, (hw, hh) in edge_labels(s, scale, unit, selected, editing):
-        _value(img, t, c, PRESS_COLOR if editing and t.endswith("_") else (255, 255, 255))
+    for i, (_, t, c, (hw, hh)) in enumerate(edge_labels(s, scale, unit, selected, editing)):
+        color = PRESS_COLOR if editing and t.endswith("_") else lit[1] if i in lit[0] else (255, 255, 255)
+        _value(img, t, c, color)
         rects.append((c[0] - hw, c[1] - hh, c[0] + hw, c[1] + hh))
     return rects
 
@@ -360,29 +362,49 @@ def _draw_selected(img, ctl, tool, shape):
         c, r = shape["center"], shape["radius"]
         cv2.line(img, ip(c), ip((c[0] + r, c[1])), SELECT_COLOR, 2, cv2.LINE_AA)
         cv2.circle(img, ip(c), 4, SELECT_COLOR, -1, cv2.LINE_AA)
+    key = next((k for k in ("perimeter", "area") if k in tool.show), None)
+    lit = lit_edges(shape, key)
+    for i in lit[0]:                          # cạnh dùng trong công thức sáng màu của phép tính
+        if shape["kind"] == "circle":
+            c, r = shape["center"], shape["radius"]
+            cv2.line(img, ip(c), ip((c[0] + r, c[1])), lit[1], 4, cv2.LINE_AA)
+        else:
+            pts = shape["pts"]
+            cv2.line(img, ip(pts[i]), ip(pts[(i + 1) % len(pts)]), lit[1], 6, cv2.LINE_AA)
     angles = "angles" in tool.show
     if angles:
         draw_angles(img, shape)
-    if shape["kind"] == "triangle" and "area" in tool.show:
-        draw_height(img, shape["pts"], b.scale, b.unit)
+    if shape["kind"] == "triangle" and key == "area":
+        draw_height(img, shape["pts"], b.scale, b.unit, AREA_COLOR)
     editing = (p.focus, p.values[p.focus]) if p.is_open and p.shape_id == shape["id"] else None
-    # khung các viên giữ lại để tay cầm xoay không đè lên
-    tool.avoid = draw_labels(img, shape, b.scale, b.unit, True, editing, angles, ctl.bounds[1], tool.menu_x)
+    # khung các viên + dòng công thức giữ lại để tay cầm xoay không đè lên
+    tool.avoid = draw_labels(img, shape, b.scale, b.unit, True, editing, angles, ctl.bounds[1], tool.menu_x, lit)
     name = shape_name(shape)                  # tên hình làm tiêu đề cột Tính, căn phải theo cột
     w, _ = text_size([name], 22, True)
     _label_chip(img, [name], (tool.menu_x + MENU_W - w - 10, tool.menu_y - 40), 22, bold=True)
     for k, rect in tool.menu(shape):
         draw_button(img, rect, MEASURE_LABELS[k], on=k in tool.show)
-    draw_formulas(img, shape, tool, b.scale, b.unit)
+    if key:
+        tool.avoid.append(draw_formula(img, shape, key, b.scale, b.unit, tool.avoid, tool.menu_x, ctl.bounds[1]))
     draw_rotation_handle(img, shape, tool)
     if tool._dragging and not tool.rotation:
         draw_trash(img, tool.near_trash)
 
 
-# Bảng công thức: tiêu đề vàng nhỏ, công thức trắng, thế số xám (phụ), kết quả đậm và lớn hơn (dòng cần đọc)
-FORMULA_STYLE = [(-4, (0, 220, 255), False), (0, (255, 255, 255), False), (0, (200, 200, 200), False),
-                 (8, (255, 255, 255), True)]     # (chênh cỡ chữ, màu BGR, đậm) cho từng dòng của 1 khối
-PANEL_PAD, BLOCK_GAP = 10, 14
+PERIM_COLOR, AREA_COLOR = (0, 165, 255), (80, 220, 80)     # cam: chu vi, xanh lá: diện tích (BGR)
+KEY_COLOR = {"perimeter": PERIM_COLOR, "area": AREA_COLOR}
+AREA_EDGES = {"triangle": [0], "rect": [0, 1], "circle": [0]}  # S = ½·AB·h, S = AB·BC, S = πr² (bán kính)
+FORMULA_SIZE, FORMULA_GAP = 30, 14   # cỡ chữ công thức (kết quả +6, đậm); khoảng cách tới hình / nhãn
+NEED_SCALE = "(nhập số đo để tính)"
+CHIP_CLEAR = 60                      # dải dưới cùng bên trái: viên công cụ "Vẽ · cm"
+
+
+def lit_edges(s, key):
+    """(chỉ số cạnh dùng trong công thức đang bật, màu): chu vi = mọi cạnh, diện tích theo AREA_EDGES."""
+    if key is None:
+        return (), None
+    n = 1 if s["kind"] == "circle" else len(s["pts"])
+    return (range(n) if key == "perimeter" else AREA_EDGES.get(s["kind"], [])), KEY_COLOR[key]
 
 
 def dashed_line(img, p, q, color, dash=8):
@@ -393,7 +415,7 @@ def dashed_line(img, p, q, color, dash=8):
         cv2.line(img, ip(a), ip(b), color, 2, cv2.LINE_AA)
 
 
-def draw_height(img, pts, scale=None, unit="cm"):
+def draw_height(img, pts, scale=None, unit="cm", color=SELECT_COLOR):
     """Đường cao nét đứt từ C xuống AB; chân ngoài đoạn AB (tam giác tù) thì kéo dài AB bằng nét đứt.
     Viên "h = 4 cm" (chưa có tỉ lệ: "h"); tam giác vuông tại B / A thì đường cao chính là cạnh: "h = BC" / "h = CA"."""
     c, foot, h = triangle_height(pts)
@@ -401,9 +423,9 @@ def draw_height(img, pts, scale=None, unit="cm"):
         return
     a, b = pts[0], pts[1]
     if math.dist(a, foot) + math.dist(foot, b) > math.dist(a, b) + 1:
-        dashed_line(img, min((a, b), key=lambda p: math.dist(p, foot)), foot, SELECT_COLOR)
-    dashed_line(img, c, foot, SELECT_COLOR)
-    cv2.circle(img, ip(foot), 4, SELECT_COLOR, -1)
+        dashed_line(img, min((a, b), key=lambda p: math.dist(p, foot)), foot, color)
+    dashed_line(img, c, foot, color)
+    cv2.circle(img, ip(foot), 4, color, -1)
     label = ("h = BC" if math.dist(foot, b) < 1 else "h = CA" if math.dist(foot, a) < 1
              else "h" if scale is None else f"h = {trim(to_units(h, unit, scale))}")
     # viên nằm cạnh đường cao, lệch theo AB vào phía trong tam giác: đường cao trùng cạnh thì không đè nhãn cạnh
@@ -412,48 +434,43 @@ def draw_height(img, pts, scale=None, unit="cm"):
     ux, uy = (b[0] - a[0]) / math.dist(a, b), (b[1] - a[1]) / math.dist(a, b)
     side = 1 if (g[0] - m[0]) * ux + (g[1] - m[1]) * uy >= 0 else -1
     reach = side * (text_size([label], VALUE_SIZE)[0] / 2 + 20)        # nửa viên (cả lề nền 10) + 10 px
-    _value(img, label, (m[0] + ux * reach, m[1] + uy * reach))
+    _value(img, label, (m[0] + ux * reach, m[1] + uy * reach), color if color != SELECT_COLOR else (255, 255, 255))
 
 
-def _block_size(block, size):
-    dims = [text_size([s], size + ds, bold) for s, (ds, _, bold) in zip(block, FORMULA_STYLE)]
-    return max(w for w, _ in dims), sum(h for _, h in dims)
+def draw_formula(img, shape, key, scale, unit, avoid=(), right=None, top=0):
+    """1 dòng công thức ngay dưới hình (dưới cả nhãn cạnh / đỉnh trong avoid), canh giữa theo hình:
+    "P = AB + BC + CA = " màu phép tính, "3 + 4 + 5 = " trắng, "12 cm" đậm to. Chưa có tỉ lệ: công thức + lời
+    nhắc. Dưới không đủ chỗ (hình kéo xuống thấp) thì đặt trên hình. Trả về khung dòng (x0, y0, x1, y1)."""
+    expr, sub, res = formula(shape, key, scale, unit)
+    H, right = img.shape[0], right or img.shape[1]
 
+    def parts(size):
+        if sub is None:
+            return [(expr, size, KEY_COLOR[key], False), ("  " + NEED_SCALE, size - 6, (200, 200, 200), False)]
+        return [(expr + " = ", size, KEY_COLOR[key], False), (sub + " = ", size, (255, 255, 255), False),
+                (res, size + 6, (255, 255, 255), True)]
+    for size in range(FORMULA_SIZE, 17, -2):          # thu chữ tới khi vừa bề ngang vùng vẽ
+        segs = parts(size)
+        dims = [text_size([t], sz, b) for t, sz, _, b in segs]
+        w, h = sum(d[0] for d in dims), max(d[1] for d in dims)
+        if w <= right - 40:
+            break
+    x0, y0, x1, y1 = bbox(shape)
+    boxes = [(x0, y0, x1, y1), *avoid]
+    cx = min(max((x0 + x1) / 2 - w / 2, 20), right - 20 - w)
+    below, above = max(r[3] for r in boxes) + FORMULA_GAP, min(r[1] for r in boxes) - FORMULA_GAP - h
 
-def draw_formulas(img, shape, tool, scale, unit):
-    """Bảng công thức dưới cột "Tinh:", căn phải theo cột. Khung hình thấp không đủ chỗ thì đặt sang trái cột,
-    ngang đầu cột; chữ 26 px (kết quả 34 đậm, cho cuối lớp), thiếu chỗ thì thu nhỏ tới 14 px. Trả về khung bảng (x0, y0, x1, y1), None nếu không có gì để vẽ."""
-    blocks = [b for b in (formula(shape, k, scale, unit) for k in ("perimeter", "area") if k in tool.show) if b]
-    menu = tool.menu(shape)
-    if not blocks or not menu:
-        return
-    def panel(size):
-        dims = [_block_size(b, size) for b in blocks]
-        return (max(MENU_W, max(w for w, _ in dims) + 2 * PANEL_PAD),
-                sum(h for _, h in dims) + BLOCK_GAP * (len(blocks) - 1) + 2 * PANEL_PAD)
-
-    wide = MENU_W + PANEL_EXTRA      # vừa phần fit_box chừa cho bảng: không lấn lên viên góc / nhãn cạnh
-
-    def fit(top, max_w=wide):        # cỡ chữ lớn nhất (26 -> 14) vừa chỗ còn lại từ top, None nếu không vừa
-        return next((sz for sz in range(26, 13, -2)
-                     if panel(sz)[1] <= img.shape[0] - 45 - top and panel(sz)[0] <= max_w), None)
-
-    top, right = int(menu[-1][1][3]) + 16, tool.menu_x + MENU_W
-    size = fit(top)
-    if size is None:                 # sang trái cột nút, ngang đầu cột
-        top, right = int(menu[0][1][1]), tool.menu_x - 10
-        size = fit(top, img.shape[1]) or 14
-    w, h = panel(size)
-    x0, y1 = max(right - w, 0), min(top + h, img.shape[0])
-    roi = img[top:y1, x0:right]
-    roi[:] = (roi * 0.25).astype(np.uint8)      # nền tối: chữ trắng vẫn đọc được trên tường sáng
-    cv2.rectangle(img, (x0, top), (right, y1), BUTTON_EDGE, 1)
-    y = top + PANEL_PAD
-    for b in blocks:
-        for s, (ds, color, bold) in zip(b, FORMULA_STYLE):
-            y += put_text(img, [s], (x0 + PANEL_PAD, y), size + ds, color, bold)[1]
-        y += BLOCK_GAP
-    return x0, top, right, top + h
+    def fits(x, y):                                   # trong khung, không lấn viên công cụ góc dưới trái
+        return top + 8 <= y and y + h + 8 <= H - (CHIP_CLEAR if x - 12 < 200 else 8) and x + w <= right - 20
+    # dưới hình canh giữa -> dưới hình lệch phải qua viên công cụ -> trên hình (hình bị kéo xuống thấp)
+    x, y = next((c for c in ((cx, below), (max(cx, 212), below), (cx, above)) if fits(*c)), (cx, max(above, top + 8)))
+    x, y = int(x), int(y)
+    roi = img[max(y - 8, 0):y + h + 8, max(x - 12, 0):x + w + 12]
+    roi[:] = (roi * 0.25).astype(np.uint8)            # nền tối: chữ đọc được trên tường sáng
+    for (t, sz, color, b), (tw, th) in zip(segs, dims):
+        put_text(img, [t], (x, y + h - th), sz, color, b)     # chung chân chữ
+        x += tw
+    return x - w - 12, y - 8, x + 12, y + h + 8
 
 
 POSE_LABELS = {"draw": "Vẽ", "select": "Chọn", "erase": "Xóa", "undo": "Hoàn tác", "menu": "Menu"}

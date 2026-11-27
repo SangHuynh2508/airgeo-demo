@@ -120,16 +120,15 @@ def _selected(shape, show, height=720, width=1280):
 TRI_345 = {"kind": "triangle", "pts": [(300.0, 500.0), (600.0, 500.0), (600.0, 100.0)]}
 
 
-def test_formula_panel_only_after_pressing_perimeter_or_area():
+def test_formula_only_after_pressing_perimeter_or_area():
     from airgeo.ui.render import draw_tool_overlay
     c, sel = _selected(TRI_345, {"angles"})
     frame = np.zeros((720, 1280, 3), np.uint8)
     draw_tool_overlay(frame, c)
-    below = sel.menu(c.board.get(1))[-1][1][3] + 10
-    assert not frame[below:690, 1000:1270].any()            # chỉ Góc: chưa có bảng công thức
-    sel.show = {"perimeter", "area"}
+    assert not frame[575:660, 300:600].any()                # chỉ Góc: chưa có dòng công thức dưới hình
+    sel.show = {"perimeter"}
     draw_tool_overlay(frame, c)
-    assert frame[below:690, 1000:1270].any()
+    assert frame[575:660, 300:600].any()
 
 
 def test_triangle_area_draws_dashed_height_also_when_obtuse():
@@ -148,14 +147,13 @@ def test_triangle_area_draws_dashed_height_also_when_obtuse():
     assert frame[500, 580:640].any() and frame[400, 650].any()
 
 
-def test_formula_panel_fits_small_frame_and_skips_line():
-    from airgeo.ui.render import draw_tool_overlay
-    c, _ = _selected(TRI_345, {"perimeter", "area"}, height=480, width=640)
+def test_formula_fits_a_small_frame():
+    from airgeo.ui.render import draw_formula
+    s = {"kind": "triangle", "pts": [(100.0, 300.0), (400.0, 300.0), (400.0, 80.0)]}
     frame = np.zeros((480, 640, 3), np.uint8)
-    from airgeo.ui.render import draw_formulas
-    x0, y0, x1, y1 = draw_formulas(frame, c.board.get(1), c.tools["select"], 100.0, "cm")
-    assert 0 <= x0 and y1 <= 480 - 40 and x1 <= c.tools["select"].menu_x   # sang trái cột nút, đủ chỗ
-    assert frame[y1 - 30:y1 - 8, x0 + 8:x1 - 8].any()                      # dòng kết quả cuối có trong ảnh
+    x0, y0, x1, y1 = draw_formula(frame, s, "perimeter", 10.0, "cm", (), 520)   # số lớn: dòng dài, thu chữ
+    assert 0 <= x0 and x1 <= 520 and y1 <= 480 - 60
+    assert frame[y0 + 8:y1 - 8, x1 - 60:x1 - 12].any()                      # kết quả cuối dòng có trong ảnh
 
 
 def test_perimeter_and_area_are_not_duplicated_on_the_shape():
@@ -386,7 +384,7 @@ def _spy_text(monkeypatch):
 def test_numbers_and_formulas_are_big_enough_for_the_back_row(monkeypatch):
     from airgeo.ui.hud import draw_legend
     from airgeo.ui.render import draw_tool_overlay
-    c, sel = _selected(TRI_345, {"angles", "perimeter", "area"})
+    c, sel = _selected(TRI_345, {"angles", "area"})
     c.board.fit(1, c.fit_box)
     s = c.board.get(1)
     c.board.scale = math.dist(*s["pts"][:2]) / 3                         # sau khi phóng to: AB = 3 cm
@@ -396,27 +394,11 @@ def test_numbers_and_formulas_are_big_enough_for_the_back_row(monkeypatch):
     assert size["3"][0] >= 28                                            # số trên cạnh
     assert size["h = BC"][0] >= 28                                       # đường cao (vuông tại B: trùng BC)
     assert min(sz for s, sz, _ in calls if re.match(r"[ABC] = ", s)) >= 28    # viên góc Â = 60°
-    assert size["P = AB + BC + CA"][0] >= 26                                # dòng công thức
-    assert size["= 12 cm"] == (34, True)                               # dòng kết quả: to nhất, đậm
+    assert size["S = ½ · AB · h = "][0] >= 28                           # dòng công thức
+    assert size["6 cm²"] == (36, True)                                   # kết quả: to nhất, đậm
     calls.clear()
     draw_legend(np.zeros((720, 1280, 3), np.uint8))
     assert calls[-1][1] >= 24                                            # bảng gợi ý
-
-
-@pytest.mark.parametrize("shape", [TRI_345, {"kind": "rect", "pts": [(0.0, 0.0), (600.0, 0.0), (600.0, 300.0),
-                                                                   (0.0, 300.0)]}])   # chữ nhật 2:1: tiêu đề bảng dài
-def test_big_formula_panel_stays_in_frame_and_off_the_fitted_shape(shape):
-    from airgeo.ui.render import draw_formulas, edge_labels
-    for toolbar in (False, True):
-        c, sel = _selected(shape, {"angles", "perimeter", "area"})
-        if toolbar:
-            c.do("bar")
-        c.board.fit(1, c.fit_box)
-        s = c.board.get(1)
-        x0, y0, x1, y1 = draw_formulas(np.zeros((720, 1280, 3), np.uint8), s, sel, 100.0, "cm")
-        assert x0 >= 0 and y1 <= 720 - 40 and x1 <= 1280
-        right = max([p[0] for p in s["pts"]] + [x + hw for _, _, (x, _), (hw, _) in edge_labels(s, 100.0, "cm")])
-        assert x0 > right, (toolbar, x0, right)
 
 
 def test_cursor_shape_tells_which_gesture_presses():
@@ -482,24 +464,28 @@ def test_big_side_chips_do_not_sit_on_their_edge():
 
 
 
-def test_angle_chips_stay_left_of_the_measure_column_and_formula_panel():
+def test_labels_and_formula_stay_apart_left_of_the_measure_column():
     import random
-    from airgeo.ui.render import draw_formulas, draw_tool_overlay
+    from airgeo.ui.render import draw_tool_overlay
     rng = random.Random(0)
-    shapes = [{"kind": "triangle", "pts": [(0.0, 400.0), (500.0, 400.0), (250.0, 0.0)]}]     # cân, đáy nằm ngang
+    shapes = [{"kind": "triangle", "pts": [(0.0, 400.0), (500.0, 400.0), (250.0, 0.0)]},     # cân, đáy nằm ngang
+              {"kind": "rect", "pts": [(0.0, 0.0), (600.0, 0.0), (600.0, 300.0), (0.0, 300.0)]}]
     while len(shapes) < 60:
         pts = [(rng.uniform(0, 600), rng.uniform(0, 400)) for _ in range(3)]
         if abs((pts[1][0] - pts[0][0]) * (pts[2][1] - pts[0][1]) - (pts[2][0] - pts[0][0]) * (pts[1][1] - pts[0][1])) > 40000:
             shapes.append({"kind": "triangle", "pts": pts})
-    for shape in shapes:
-        c, sel = _selected(shape, {"angles", "perimeter", "area"})
+    for i, shape in enumerate(shapes):
+        c, sel = _selected(shape, {"angles", "perimeter" if i % 2 else "area"})
+        if i % 3 == 0:
+            c.do("bar")
         c.board.fit(1, c.fit_box)
         draw_tool_overlay(np.zeros((720, 1280, 3), np.uint8), c)
-        x0, y0, x1, y1 = draw_formulas(np.zeros((720, 1280, 3), np.uint8), c.board.get(1), sel, 100.0, "cm")
-        for a in sel.avoid:                        # khung các viên "góc A = 60°"
+        *labels, (x0, y0, x1, y1) = sel.avoid                 # viên chữ đỉnh / số cạnh, cuối cùng là dòng công thức
+        assert x0 >= 0 and y0 >= c.bounds[1] and y1 <= 720 and (x0 >= 200 or y1 <= 660), (shape, (x0, y0, x1, y1))
+        for a in labels + [(x0, y0, x1, y1)]:
             assert a[2] <= sel.menu_x, (shape, a)                                   # không chui dưới cột nút
+        for a in labels:
             assert not (a[0] < x1 and x0 < a[2] and a[1] < y1 and y0 < a[3]), (shape, a, (x0, y0, x1, y1))
-
 
 
 def test_steep_left_edge_label_stays_inside_the_frame():

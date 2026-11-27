@@ -13,25 +13,25 @@ def test_trim():
 
 
 def test_triangle_3_4_5_cm():
-    assert formula(TRI, "perimeter", 100, "cm") == ["Chu vi", "P = AB + BC + CA", "= 3 + 4 + 5", "= 12 cm"]
-    assert formula(TRI, "area", 100, "cm") == ["Diện tích", "S = ½ · AB · h", "= ½ · 3 · 4", "= 6 cm²"]
+    # (công thức, thế số, kết quả): render ghép thành 1 dòng "P = AB + BC + CA = 3 + 4 + 5 = 12 cm"
+    assert formula(TRI, "perimeter", 100, "cm") == ("P = AB + BC + CA", "3 + 4 + 5", "12 cm")
+    assert formula(TRI, "area", 100, "cm") == ("S = ½ · AB · h", "½ · 3 · 4", "6 cm²")
 
 
-def test_rect_5_by_9_cm_and_mm():
-    assert formula(RECT, "perimeter", 100, "cm") == ["Chu vi (a = dài, b = rộng)", "P = 2(a + b)", "= 2(5 + 9)",
-                                                     "= 28 cm"]
-    assert formula(RECT, "area", 100, "cm")[1:] == ["S = a · b", "= 5 · 9", "= 45 cm²"]
-    assert formula(RECT, "area", 100, "mm")[2:] == ["= 50 · 90", "= 4500 mm²"]
+def test_rect_uses_vertex_names_5_by_9_cm_and_mm():
+    assert formula(RECT, "perimeter", 100, "cm") == ("P = 2 · (AB + BC)", "2 · (5 + 9)", "28 cm")
+    assert formula(RECT, "area", 100, "cm") == ("S = AB · BC", "5 · 9", "45 cm²")
+    assert formula(RECT, "area", 100, "mm")[1:] == ("50 · 90", "4500 mm²")
 
 
 def test_circle_r_3_cm():
-    assert formula(CIRCLE, "perimeter", 100, "cm") == ["Chu vi", "C = 2πr", "= 2π · 3", "= 18.85 cm"]
-    assert formula(CIRCLE, "area", 100, "cm")[1:] == ["S = πr²", "= π · 3²", "= 28.27 cm²"]
+    assert formula(CIRCLE, "perimeter", 100, "cm") == ("C = 2πr", "2π · 3", "18.85 cm")
+    assert formula(CIRCLE, "area", 100, "cm") == ("S = πr²", "π · 3²", "28.27 cm²")
 
 
 def test_no_formula_for_free_or_other_keys():
-    assert formula({"kind": "free", "pts": [(0, 0), (10, 0)]}, "area", None, "cm") == []
-    assert formula(TRI, "sides", 100, "cm") == []
+    assert formula({"kind": "free", "pts": [(0, 0), (10, 0)]}, "area", None, "cm") is None
+    assert formula(TRI, "sides", 100, "cm") is None
 
 
 def test_triangle_height_foot_is_perpendicular_on_line_ab():
@@ -45,13 +45,13 @@ def test_triangle_height_foot_is_perpendicular_on_line_ab():
 def test_small_values_in_dm_and_m_do_not_round_to_zero():
     assert [trim(v) for v in (0.045, 0.0012, 0.00003)] == ["0.045", "0.0012", "0.00003"]
     rect = {"kind": "rect", "pts": [(0.0, 0.0), (300.0, 0.0), (300.0, 400.0), (0.0, 400.0)]}   # 3 x 4 cm
-    assert formula(rect, "perimeter", 100, "m")[2:] == ["= 2(0.03 + 0.04)", "= 0.14 m"]
-    assert formula(rect, "area", 100, "m")[3] == "= 0.0012 m²"
+    assert formula(rect, "perimeter", 100, "m")[1:] == ("2 · (0.03 + 0.04)", "0.14 m")
+    assert formula(rect, "area", 100, "m")[2] == "0.0012 m²"
 
 
 def test_without_scale_formula_has_no_px_numbers():
-    assert formula(TRI, "perimeter", None, "cm") == ["Chu vi", "P = AB + BC + CA", "Nhập số đo cạnh để tính"]
-    assert formula(TRI, "area", None, "cm")[2:] == ["Nhập số đo cạnh để tính"]
+    assert formula(TRI, "perimeter", None, "cm") == ("P = AB + BC + CA", None, None)
+    assert formula(TRI, "area", None, "cm") == ("S = ½ · AB · h", None, None)
 
 
 def _nums(line):
@@ -64,9 +64,9 @@ def _nums(line):
 def test_shown_numbers_add_up_to_the_shown_result(pts):
     tri = {"kind": "triangle", "pts": [tuple(map(float, p)) for p in pts]}
     for unit in ("cm", "mm", "dm"):
-        *_, sub, total = formula(tri, "perimeter", 101.3, unit)
+        _, sub, total = formula(tri, "perimeter", 101.3, unit)
         assert trim(sum(_nums(sub))) == trim(_nums(total)[0]), (sub, total)
-        *_, sub, total = formula(tri, "area", 101.3, unit)
+        _, sub, total = formula(tri, "area", 101.3, unit)
         ab, h = _nums(sub)                                             # "= ½ · AB · h" (½ không khớp regex)
         assert trim(ab * h / 2) == trim(_nums(total)[0]), (sub, total)
 
