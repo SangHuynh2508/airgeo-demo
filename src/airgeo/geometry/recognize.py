@@ -6,7 +6,8 @@ bằng thuật toán tìm góc dựa trên tốc độ + độ cong của Sezgin
 Vì vậy recognize() đã nhận điểm kèm timestamp (x, y, t) dù hiện tại chưa dùng t.
 
 Kết quả là dict:
-  {"kind": "circle" | "triangle" | "rect" | "free", "pts": [(x, y), ...]}   (nét hở, kể cả nét thẳng: "free")
+  {"kind": "circle" | "triangle" | "rect" | "trap" | "free", "pts": [(x, y), ...]}   (nét hở: "free")
+  trap (hình thang): 4 đỉnh, cạnh 0 và cạnh 2 là 2 đáy; shapes.tidy xếp lại A B C D.
   circle có thêm "center", "radius".
 """
 import math
@@ -20,6 +21,13 @@ CLOSED_GAP = 0.20       # khoảng hở 2 đầu mút / độ dài nét, nhỏ h
 APPROX_EPS = 0.04       # epsilon của approxPolyDP, tính theo chu vi
 CIRCLE_STRONG = 0.85    # circularity >= ngưỡng này -> hình tròn (trừ khi là tam giác)
 CIRCLE_WEAK = 0.75      # circularity >= ngưỡng này và >= 5 đỉnh -> hình tròn
+PARALLEL_DEG = 12.0     # 2 cạnh đối lệch hướng <= bấy nhiêu độ coi như song song (đúng 1 cặp -> hình thang)
+
+
+def _line_diff(p, q, r, s):
+    """Góc lệch (độ, 0..90) giữa đường thẳng pq và rs."""
+    a = math.degrees(math.atan2(q[1] - p[1], q[0] - p[0]) - math.atan2(s[1] - r[1], s[0] - r[0])) % 180
+    return min(a, 180 - a)
 
 
 def recognize(points):
@@ -58,6 +66,10 @@ def recognize(points):
     if circularity >= CIRCLE_STRONG or (v >= 5 and circularity >= CIRCLE_WEAK):
         return {**_fit_circle(cnt, xy), "info": info}
     if v == 4:
+        a = [(float(x), float(y)) for x, y in approx]
+        par = [_line_diff(a[0], a[1], a[3], a[2]) <= PARALLEL_DEG, _line_diff(a[1], a[2], a[0], a[3]) <= PARALLEL_DEG]
+        if par[0] != par[1]:                    # đúng 1 cặp cạnh đối song song: hình thang (2 cặp: chữ nhật)
+            return {"kind": "trap", "pts": a if par[0] else a[1:] + a[:1], "info": info}
         box = cv2.boxPoints(cv2.minAreaRect(cnt))
         return {"kind": "rect", "pts": [tuple(p) for p in box], "info": info}
     return free

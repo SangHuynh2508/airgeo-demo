@@ -6,9 +6,10 @@ Tam giác dựng từ 3 cạnh bằng định lý cos; đỉnh C giữ cùng ph�
 import math
 
 from airgeo.geometry.hit import bbox
-from airgeo.geometry.measure import centroid
+from airgeo.geometry.measure import centroid, polygon_metrics
+from airgeo.geometry.shapes import is_right
 
-FIELDS = {"triangle": ["AB", "BC", "CA"], "rect": ["dai", "rong"], "circle": ["r"]}
+FIELDS = {"triangle": ["AB", "BC", "CA"], "rect": ["dai", "rong"], "circle": ["r"], "trap": ["AB", "CD", "h"]}
 FIELD_LABELS = {"dai": "dài", "rong": "rộng"}     # chữ có dấu hiện cho học sinh (mã trường không dấu)
 
 
@@ -21,6 +22,8 @@ def current_lengths(shape):
     if shape["kind"] == "circle":
         return {"r": float(shape["radius"])}
     pts = shape["pts"]
+    if shape["kind"] == "trap":
+        return {"AB": math.dist(pts[0], pts[1]), "CD": math.dist(pts[2], pts[3]), "h": trap_height(pts)[2]}
     return {f: math.dist(pts[i], pts[(i + 1) % len(pts)]) for i, f in enumerate(field_names(shape["kind"]))}
 
 
@@ -29,7 +32,20 @@ def _unit(a, b):
     return ((b[0] - a[0]) / d, (b[1] - a[1]) / d) if d else (1.0, 0.0)
 
 
-EDGE_FIELDS = {"triangle": ["AB", "BC", "CA"], "rect": ["dai", "rong", "dai", "rong"]}
+EDGE_FIELDS = {"triangle": ["AB", "BC", "CA"], "rect": ["dai", "rong", "dai", "rong"],
+               "trap": ["AB", None, "CD", None]}          # cạnh bên hình thang chỉ hiện số, không nhập
+
+
+def trap_height(pts):
+    """Đường cao hình thang ABCD: (đỉnh trên, chân trên đường AB, h px). Từ D; D thẳng trên A (thang vuông tại A,
+    đường cao trùng cạnh AD) thì từ C."""
+    a, b, c, d = pts
+    u = _unit(a, b)
+    for top in (d, c):
+        t = (top[0] - a[0]) * u[0] + (top[1] - a[1]) * u[1]
+        foot = (a[0] + u[0] * t, a[1] + u[1] * t)
+        if math.dist(foot, a) >= 1 or top is c:
+            return top, foot, math.dist(top, foot)
 
 
 def edges(shape):
@@ -83,6 +99,23 @@ def build(shape, lengths, fmt=lambda px: f"{px:.0f}px"):
             side = 1 if (bx - ax) * (cy - ay) - (by - ay) * (cx - ax) >= 0 else -1
             local = [(0.0, 0.0), (u[0] * c, u[1] * c),
                      (u[0] * x + n[0] * y * side, u[1] * x + n[1] * y * side)]
+        elif kind == "trap":
+            ab, cd, h = lengths["AB"], lengths["CD"], lengths["h"]
+            if abs(ab - cd) <= 1e-6 * max(ab, cd):
+                raise ValueError("Hai đáy bằng nhau là hình bình hành, không phải hình thang")
+            a, b, c, d = old
+            up = n if n[0] * (d[0] - a[0]) + n[1] * (d[1] - a[1]) >= 0 else (-n[0], -n[1])   # phía đáy trên
+            angles = polygon_metrics(old)["angles"]
+            if is_right(angles[0]):              # thang vuông giữ vuông
+                left = 0.0
+            elif is_right(angles[1]):
+                left = ab - cd
+            else:                                # giữ tỉ lệ lệch tâm đáy trên so với đáy dưới (cân giữ cân)
+                off = ((d[0] + c[0] - a[0] - b[0]) * u[0] + (d[1] + c[1] - a[1] - b[1]) * u[1]) / 2
+                left = ab / 2 + off / math.dist(a, b) * ab - cd / 2
+            local = [(0.0, 0.0), (u[0] * ab, u[1] * ab),
+                     (u[0] * (left + cd) + up[0] * h, u[1] * (left + cd) + up[1] * h),
+                     (u[0] * left + up[0] * h, u[1] * left + up[1] * h)]
         elif kind == "rect":
             w, h = lengths["dai"], lengths["rong"]
             v = _unit(old[1], old[2])             # hướng cạnh thứ hai, giữ đúng chiều xoay

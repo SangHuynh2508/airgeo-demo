@@ -1,6 +1,8 @@
 """Khoảng cách từ con trỏ tới hình, để biết đang chạm hình nào (công cụ Chọn / Xóa)."""
 import math
 
+from airgeo.geometry.measure import POLYGONS
+
 
 def _segment_distance(p, a, b):
     (px, py), (ax, ay), (bx, by) = p, a, b
@@ -11,10 +13,10 @@ def _segment_distance(p, a, b):
 
 
 def contains(pos, shape):
-    """Điểm nằm trong hình kín (tam giác, chữ nhật, tròn) – để bấm giữa hình cũng cầm được."""
+    """Điểm nằm trong hình kín (tam giác, chữ nhật, thang, tròn) – để bấm giữa hình cũng cầm được."""
     if shape["kind"] == "circle":
         return math.dist(pos, shape["center"]) <= shape["radius"]
-    if shape["kind"] not in ("triangle", "rect"):
+    if shape["kind"] not in POLYGONS:
         return False
     x, y = pos
     pts, inside = shape["pts"], False

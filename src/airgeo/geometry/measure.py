@@ -1,6 +1,8 @@
 """Đo đạc hình: độ dài cạnh (px), góc trong (độ), chu vi (px), diện tích (px^2)."""
 import math
 
+POLYGONS = ("triangle", "rect", "trap")      # hình nhiều cạnh (đỉnh A B C D theo thứ tự)
+
 
 def polygon_metrics(pts):
     """pts: các đỉnh theo thứ tự. Diện tích theo công thức shoelace."""
@@ -28,6 +30,6 @@ def measure(shape):
     if kind == "circle":
         r = shape["radius"]
         return {"radius": r, "perimeter": 2 * math.pi * r, "area": math.pi * r * r}
-    if kind in ("triangle", "rect"):
+    if kind in POLYGONS:
         return polygon_metrics(shape["pts"])
     return {}

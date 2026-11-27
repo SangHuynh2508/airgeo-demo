@@ -8,10 +8,10 @@ import math
 import cv2
 import numpy as np
 
-from airgeo.geometry.construct import edges
+from airgeo.geometry.construct import edges, trap_height
 from airgeo.geometry.formulas import formula, triangle_height
 from airgeo.geometry.hit import bbox
-from airgeo.geometry.measure import centroid, measure
+from airgeo.geometry.measure import POLYGONS, centroid, measure
 from airgeo.geometry.rotate import edge_angle
 from airgeo.geometry.shapes import is_right, shape_name
 from airgeo.geometry.units import round_sum, to_units, trim
@@ -74,7 +74,7 @@ def draw_shape(img, s, color=None, thickness=4):
         cv2.circle(img, ip(s["center"]), int(round(s["radius"])), color, thickness, cv2.LINE_AA)
         return
     pts = np.array([ip(p) for p in s["pts"]], dtype=np.int32)
-    cv2.polylines(img, [pts], kind in ("triangle", "rect"), color, thickness, cv2.LINE_AA)
+    cv2.polylines(img, [pts], kind in POLYGONS, color, thickness, cv2.LINE_AA)
 
 
 HALO = 6       # quầng đen dày hơn nét chừng này px (mỗi bên 3): nét sáng không bạc màu trên tường trắng
@@ -111,6 +111,9 @@ def edge_labels(s, scale, unit, selected=False, editing=None):
     else:
         g = centroid(s["pts"])
         items = [(f, math.dist(a, b), (a, b)) for f, a, b in edges(s)]
+        if s["kind"] == "trap" and selected:            # đường cao hình thang là 1 ô nhập: "h = 4" bấm sửa được
+            top, foot, hpx = trap_height(s["pts"])
+            items.append(("h", hpx, "h"))
     out = []
     for f, length, ab in items:
         if editing and editing[0] == f:
@@ -121,10 +124,17 @@ def edge_labels(s, scale, unit, selected=False, editing=None):
             t = "?"
         else:
             continue
+        t = "h = " + t if f == "h" else t
         w, h = text_size([t], VALUE_SIZE)
         hw, hh = w / 2 + 10, h / 2 + 5                  # cả nền mờ (_value)
         if ab is None:                                  # hình tròn: trên giữa bán kính vẽ ngang
             x, y = cx + r / 2, cy - LABEL_GAP - hh
+        elif ab == "h":                                 # cạnh đường cao, lệch theo AB vào phía trong hình
+            a, b = s["pts"][:2]
+            ux, uy = (b[0] - a[0]) / math.dist(a, b), (b[1] - a[1]) / math.dist(a, b)
+            m = ((top[0] + foot[0]) / 2, (top[1] + foot[1]) / 2)
+            side = 1 if (g[0] - m[0]) * ux + (g[1] - m[1]) * uy >= 0 else -1
+            x, y = m[0] + side * ux * (hw + 10), m[1] + side * uy * (hw + 10)
         else:
             (a, b), (nx, ny) = ab, _outward(*ab, g)
             off = LABEL_GAP + hw * abs(nx) + hh * abs(ny)
@@ -189,8 +199,8 @@ def shown_angles(s):
 
 
 def draw_angles(img, s):
-    """Ký hiệu góc ở mọi đỉnh (tam giác, chữ nhật). Số đo ghi ở viên tên đỉnh (vertex_labels: Â = 60°)."""
-    if s["kind"] not in ("triangle", "rect"):
+    """Ký hiệu góc ở mọi đỉnh (tam giác, chữ nhật, thang). Số đo ghi ở viên tên đỉnh (vertex_labels: Â = 60°)."""
+    if s["kind"] not in POLYGONS:
         return
     pts, angles = s["pts"], measure(s)["angles"]
     for i in range(len(pts)):
@@ -201,7 +211,7 @@ def vertex_labels(img, s, angles=None, top=0, right=None, color=(255, 255, 255))
     """Tên đỉnh A B C (D) sát đỉnh phía ngoài (theo phân giác ngoài), chữ 28 trên nền mờ. angles (số đã làm tròn):
     "Â = 60°" như SGK – dấu mũ ^ vẽ tay trên tên đỉnh (font không có B̂, D̂; còn Â tiếng Việt là dấu thanh, khác dấu
     mũ góc). Hình chữ nhật không ghi số góc (4 góc vuông: đã có ô vuông). Trả về khung các viên."""
-    if s["kind"] not in ("triangle", "rect"):
+    if s["kind"] not in POLYGONS:
         return []
     pts, rects = s["pts"], []
     hat = angles is not None and s["kind"] != "rect"
@@ -368,7 +378,7 @@ def _draw_selected(img, ctl, tool, shape):
         if shape["kind"] == "circle":
             c, r = shape["center"], shape["radius"]
             cv2.line(img, ip(c), ip((c[0] + r, c[1])), lit[1], 4, cv2.LINE_AA)
-        else:
+        elif i < len(shape["pts"]):           # chỉ số sau cạnh cuối là đường cao (hình thang)
             pts = shape["pts"]
             cv2.line(img, ip(pts[i]), ip(pts[(i + 1) % len(pts)]), lit[1], 6, cv2.LINE_AA)
     angles = "angles" in tool.show
@@ -376,6 +386,11 @@ def _draw_selected(img, ctl, tool, shape):
         draw_angles(img, shape)
     if shape["kind"] == "triangle" and key == "area":
         draw_height(img, shape["pts"], b.scale, b.unit, AREA_COLOR)
+    if shape["kind"] == "trap":               # đường cao hình thang luôn hiện khi chọn (h là ô nhập)
+        top, foot, _ = trap_height(shape["pts"])
+        hc = AREA_COLOR if key == "area" else SELECT_COLOR
+        dashed_line(img, top, foot, hc)
+        cv2.circle(img, ip(foot), 4, hc, -1)
     editing = (p.focus, p.values[p.focus]) if p.is_open and p.shape_id == shape["id"] else None
     if editing:                               # cạnh đang nhập sáng vàng (chữ nhật: cả 2 cạnh cùng ô)
         if shape["kind"] == "circle":
@@ -401,7 +416,8 @@ def _draw_selected(img, ctl, tool, shape):
 
 PERIM_COLOR, AREA_COLOR = (0, 165, 255), (80, 220, 80)     # cam: chu vi, xanh lá: diện tích (BGR)
 KEY_COLOR = {"perimeter": PERIM_COLOR, "area": AREA_COLOR}
-AREA_EDGES = {"triangle": [0], "rect": [0, 1], "circle": [0]}  # S = ½·AB·h, S = AB·BC, S = πr² (bán kính)
+# S = ½·AB·h, S = AB·BC, S = πr² (bán kính), S = ½·(AB + CD)·h (chỉ số 4: viên đường cao, sau 4 cạnh)
+AREA_EDGES = {"triangle": [0], "rect": [0, 1], "circle": [0], "trap": [0, 2, 4]}
 FORMULA_SIZE, FORMULA_GAP = 30, 14   # cỡ chữ công thức (kết quả +6, đậm); khoảng cách tới hình / nhãn
 NEED_SCALE = "(nhập số đo để tính)"
 CHIP_CLEAR = 60                      # dải dưới cùng bên trái: viên công cụ "Vẽ · cm"

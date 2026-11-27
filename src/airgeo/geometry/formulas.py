@@ -3,6 +3,7 @@ Số lấy từ measure() / current_lengths(); ở đây chỉ đổi đơn vị
 import math
 
 from airgeo.geometry.construct import current_lengths
+from airgeo.geometry.measure import polygon_metrics
 from airgeo.geometry.units import to_units, trim
 
 
@@ -21,7 +22,8 @@ def triangle_height(pts):
 # tên cạnh theo tên đỉnh (chữ nhật ABCD: AB = dài, BC = rộng), khớp số ghi trên cạnh
 _FORMULAS = {"triangle": {"perimeter": "P = AB + BC + CA", "area": "S = ½ · AB · h"},
              "rect": {"perimeter": "P = 2 · (AB + BC)", "area": "S = AB · BC"},
-             "circle": {"perimeter": "C = 2πr", "area": "S = πr²"}}
+             "circle": {"perimeter": "C = 2πr", "area": "S = πr²"},
+             "trap": {"perimeter": "P = AB + BC + CD + DA", "area": "S = ½ · (AB + CD) · h"}}
 
 
 def formula(shape, key, scale, unit):
@@ -42,6 +44,13 @@ def formula(shape, key, scale, unit):
         a, b, c, h = n(cur["AB"]), n(cur["BC"]), n(cur["CA"]), n(triangle_height(shape["pts"])[2])
         sub, val = (f"{trim(a)} + {trim(b)} + {trim(c)}", a + b + c) if per else (f"½ · {trim(a)} · {trim(h)}",
                                                                                   a * h / 2)
+    elif kind == "trap":
+        if per:
+            sides = [n(s) for s in polygon_metrics(shape["pts"])["sides"]]
+            sub, val = " + ".join(trim(s) for s in sides), sum(sides)
+        else:
+            a, c, h = n(cur["AB"]), n(cur["CD"]), n(cur["h"])
+            sub, val = f"½ · ({trim(a)} + {trim(c)}) · {trim(h)}", (a + c) * h / 2
     elif kind == "rect":
         a, b = n(cur["dai"]), n(cur["rong"])
         sub, val = (f"2 · ({trim(a)} + {trim(b)})", 2 * (a + b)) if per else (f"{trim(a)} · {trim(b)}", a * b)

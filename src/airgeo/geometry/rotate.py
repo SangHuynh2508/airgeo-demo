@@ -1,9 +1,9 @@
 """Xoay hình: quanh tâm, hít về trục ngang / dọc khi một cạnh lệch ít (vẽ tay hay bị nghiêng vài độ)."""
 import math
 
-from airgeo.geometry.measure import centroid
+from airgeo.geometry.measure import POLYGONS, centroid
 
-SNAP_KINDS = ("triangle", "rect")
+SNAP_KINDS = POLYGONS
 SNAP_DEG = 8.0      # cạnh lệch trục <= bấy nhiêu độ thì hít thẳng (cả lúc vẽ lẫn lúc xoay)
 
 

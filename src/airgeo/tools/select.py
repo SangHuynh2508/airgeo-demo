@@ -19,7 +19,8 @@ from airgeo.geometry.rotate import SNAP_DEG, center, rotate_points, snap_delta
 
 # độ dài cạnh / bán kính luôn ghi trên cạnh (render.edge_labels) nên cột Tính chỉ còn góc, chu vi, diện tích
 MEASURES = {"triangle": ["angles", "perimeter", "area"],
-            "rect": ["angles", "perimeter", "area"], "circle": ["perimeter", "area"]}
+            "rect": ["angles", "perimeter", "area"], "trap": ["angles", "perimeter", "area"],
+            "circle": ["perimeter", "area"]}
 MENU_W, MENU_H, MENU_GAP = 150, 44, 8
 HANDLE_OFFSET = 32
 HANDLE_R, HANDLE_HIT = 20, 35     # bán kính vẽ / vùng bấm tay cầm xoay (px)
