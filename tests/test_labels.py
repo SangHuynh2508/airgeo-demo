@@ -75,14 +75,15 @@ def test_angles_keep_vertex_letters_and_write_the_number_in_the_angle(monkeypatc
     from airgeo.ui.render import draw_tool_overlay
     calls = _spy(monkeypatch)
     draw_tool_overlay(np.zeros((720, 1280, 3), np.uint8), _board(BIG, "select", {"angles"}))
-    assert {"A", "B", "C", "90°", "37°", "53°"} <= set(calls)                  # bật Góc: chữ đỉnh vẫn A B C
+    assert {"A", "B", "C", "37°", "53°"} <= set(calls)                         # bật Góc: chữ đỉnh vẫn A B C
+    assert "90°" not in calls                                                   # góc vuông: ô vuông đủ, không ghi số
     assert not any(" = " in s and "°" in s for s in calls)
 
 
 def test_angle_number_sits_inside_the_angle_when_it_fits():
     from airgeo.ui.render import angle_values
     out = angle_values(np.zeros((720, 1280, 3), np.uint8), BIG)
-    assert [t for t, _, _ in out] == ["90°", "37°", "53°"]
+    assert [t for t, _, _ in out] == ["37°", "53°"]
     for t, (x0, y0, x1, y1), outside in out:
         assert not outside and all(contains(p, BIG) for p in ((x0, y0), (x1, y0), (x0, y1), (x1, y1))), t
 

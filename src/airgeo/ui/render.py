@@ -232,13 +232,15 @@ def _overlaps(r, rects):
 
 def angle_values(img, s, avoid=(), top=0, right=None):
     """Số đo góc như hình vẽ SGK: "37°" nằm trong góc, ngay ngoài cung (cùng màu cung). Góc hẹp không đủ chỗ: số ra
-    ngoài hình cạnh đỉnh (né chữ đỉnh / số cạnh trong avoid), đường đứt nét trỏ từ cung ra số. Chữ nhật không ghi
-    (4 ô vuông đã đủ). Trả về [(chữ, khung, ra ngoài?)]."""
-    if s["kind"] not in POLYGONS or s["kind"] == "rect":
+    ngoài hình cạnh đỉnh (né chữ đỉnh / số cạnh trong avoid), đường đứt nét trỏ từ cung ra số. Góc vuông không ghi
+    (ô vuông đã nói 90°), nên chữ nhật không có số nào. Trả về [(chữ, khung, ra ngoài?)]."""
+    if s["kind"] not in POLYGONS:
         return []
     pts, out, taken = s["pts"], [], list(avoid)
     W, H = right or img.shape[1], img.shape[0]
-    for i, (v, a) in enumerate(zip(pts, shown_angles(s))):
+    for i, (v, a, raw) in enumerate(zip(pts, shown_angles(s), measure(s)["angles"])):
+        if is_right(raw):                                    # cùng điều kiện vẽ ô vuông (draw_angle)
+            continue
         p, n = pts[i - 1], pts[(i + 1) % len(pts)]
         t = f"{trim(a)}°"
         w, h = text_size([t], VALUE_SIZE)

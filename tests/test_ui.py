@@ -226,7 +226,7 @@ def test_angle_chips_drawn_are_kept_for_the_handle_to_avoid():
     from airgeo.ui.render import draw_tool_overlay
     c, sel = _selected(TRI_345, {"angles"})
     draw_tool_overlay(np.zeros((720, 1280, 3), np.uint8), c)
-    assert len(sel.avoid) == 9                       # 3 số cạnh + 3 chữ đỉnh + 3 số đo góc
+    assert len(sel.avoid) == 8                       # 3 số cạnh + 3 chữ đỉnh + 2 số đo góc (góc vuông không ghi)
     sel.show = set()
     draw_tool_overlay(np.zeros((720, 1280, 3), np.uint8), c)
     assert len(sel.avoid) == 6                       # tắt Góc: vẫn số cạnh + chữ đỉnh
