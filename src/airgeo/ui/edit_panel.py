@@ -1,59 +1,35 @@
-"""Vẽ bảng nhập số đo: ô các cạnh, ô viết số trên không, nút (logic ở interaction/edit_panel.py)."""
+"""Vẽ bàn phím số nhập số đo (logic ở interaction/edit_panel.py). Phím gần trong suốt (video chỉ tối nhẹ trong ô
+phím): giáo viên vẫn thấy hình, bàn tay và con trỏ phía sau; số đang gõ hiện ngay trên cạnh (render.edge_labels)."""
 import cv2
 import numpy as np
 
 from airgeo.geometry.construct import FIELD_LABELS
-from airgeo.ui.render import BUTTON_EDGE, BUTTON_HOVER, draw_button, ip
+from airgeo.ui.render import AREA_COLOR, BUTTON_EDGE, BUTTON_HOVER, _label_chip
 from airgeo.ui.text import put_text, text_size
 
-TITLES = {"triangle": "Tam giác", "rect": "Hình chữ nhật", "circle": "Hình tròn"}
-BUTTON_LABELS = {"dot": "Dấu chấm", "back": "← Xóa 1 số", "clear": "Xóa ô", "ok": "OK", "cancel": "Hủy"}
-INK = (255, 255, 255)
-GUIDE = (90, 90, 90)
-DIGIT_COLOR = (0, 220, 255)
+KEY_LABELS = {"<-": "←", "cancel": "Hủy", "ok": "OK"}
 ERROR_COLOR = (90, 90, 255)
 
 
-def _stroke(img, pts):
-    if len(pts) >= 2:
-        cv2.polylines(img, [np.array([ip(p) for p in pts], np.int32)], False, INK, 4, cv2.LINE_AA)
-    elif pts:
-        cv2.circle(img, ip(pts[0]), 3, INK, -1, cv2.LINE_AA)
+def _key(img, rect, label, hover, primary):
+    x0, y0, x1, y1 = (int(v) for v in rect)
+    roi = img[y0:y1, x0:x1]
+    roi[:] = (roi * 0.75).astype(np.uint8)
+    edge = BUTTON_HOVER if hover else AREA_COLOR if primary else BUTTON_EDGE      # OK xanh lá, trỏ vào: vàng
+    cv2.rectangle(img, (x0, y0), (x1, y1), edge, 3 if hover or primary else 2, cv2.LINE_AA)
+    size = int(min(y1 - y0, x1 - x0) * (0.32 if len(label) > 1 else 0.5))
+    w, h = text_size([label], size, True)
+    org = ((x0 + x1 - w) // 2, (y0 + y1 - h) // 2)
+    put_text(img, [label], (org[0] + 2, org[1] + 2), size, (0, 0, 0), True)    # bóng tối: đọc được trên tường sáng
+    put_text(img, [label], org, size, (255, 255, 255), True)
 
 
 def draw_edit_panel(img, panel, unit, cursor):
-    """cursor: vị trí con trỏ để viền ô / nút đang trỏ vào, None nếu không thấy tay."""
-    x0, y0, x1, y1 = panel.rect
-    roi = img[y0:y1, x0:x1]
-    roi[:] = (roi * 0.2).astype(roi.dtype)
-    cv2.rectangle(img, (x0, y0), (x1, y1), BUTTON_EDGE, 1)
-    writing = cursor is not None and panel.in_pad(cursor)
-    hover = panel.hit(cursor) if cursor is not None and not writing else None
-    put_text(img, [f"{TITLES[panel.kind]}: nhập số đo ({unit})"], panel.title_pos, 22, bold=True)
-    for f, r in zip(panel.fields, panel.field_rects):
-        v = panel.values[f]
-        label = f"{FIELD_LABELS.get(f, f)} = {v} {unit}" if v else f"{FIELD_LABELS.get(f, f)} = …"
-        draw_button(img, r, label, on=f == panel.focus, hover=hover == ("field", f), scale=26 / 36)
-
-    # ô viết: nền tối hơn, dòng kẻ chân chữ, chữ số nhận được hiện vàng phía trên từng chữ
-    px0, py0, px1, py1 = panel.pad_rect
-    pad = img[py0:py1, px0:px1]
-    pad[:] = (pad * 0.5).astype(pad.dtype)
-    cv2.rectangle(img, (px0, py0), (px1, py1), BUTTON_HOVER if writing else BUTTON_EDGE, 3 if writing else 1)
-    base_y = py0 + int((py1 - py0) * 0.85)
-    cv2.line(img, (px0 + 12, base_y), (px1 - 12, base_y), GUIDE, 1, cv2.LINE_AA)
-    if not panel.reader.groups and panel.cur is None:
-        hint = "Chụm ngón cái + trỏ, viết số vào đây (hoặc gõ bàn phím)"
-        w, h = text_size([hint], 20)
-        put_text(img, [hint], ((px0 + px1 - w) // 2, (py0 + py1 - h) // 2), 20, (150, 150, 150))
-    for g in panel.reader.groups:
-        for s in g["strokes"]:
-            _stroke(img, s)
-        put_text(img, [g["ch"]], (int(g["x0"]), py0 + 4), 22, DIGIT_COLOR, bold=True)
-    if panel.cur:
-        _stroke(img, panel.cur)
-
-    for b, r in panel.button_rects.items():
-        draw_button(img, r, BUTTON_LABELS[b], hover=hover == ("button", b), scale=22 / 36, primary=b == "ok")
+    """cursor: vị trí con trỏ để viền phím đang trỏ vào, None nếu không thấy tay."""
+    hover = panel.hit(cursor) if cursor is not None else None
+    _label_chip(img, [f"Nhập {FIELD_LABELS.get(panel.focus, panel.focus)} ({unit})"], panel.title_pos, 24, bold=True)
+    for name, r in panel.key_rects.items():
+        _key(img, r, KEY_LABELS.get(name, name), hover == name, name == "ok")
     if panel.error:
-        put_text(img, [panel.error], panel.error_pos, 20, ERROR_COLOR, bold=True)
+        _label_chip(img, [panel.error], (panel.error_pos[0] + 10, panel.error_pos[1] + 6), 22, bold=True,
+                    color=ERROR_COLOR)

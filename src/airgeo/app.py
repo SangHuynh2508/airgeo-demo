@@ -114,13 +114,13 @@ def run(config: Config):
                 draw_tool_overlay(frame, ctl)
             if compare:
                 draw_trails(frame, raw_trail, filt_trail)
+            if fitts is None and ctl.panel.is_open:
+                draw_edit_panel(frame, ctl.panel, board.unit, res.fpt)    # trước bàn tay: con trỏ nổi trên phím
             draw_hand(frame, hand, res, show_skeleton and tech, pf.pinch.gesture, None if fitts else ctl.tool)
             if fitts is None:
                 draw_toolbar(frame, ctl, t, res.fpt)
                 if ctl.menu.is_open:
                     draw_radial_menu(frame, ctl.menu, board, t, res.fpt, ctl.toolbar.visible)
-                if ctl.panel.is_open:
-                    draw_edit_panel(frame, ctl.panel, board.unit, res.fpt)
                 draw_pose_progress(frame, res.fpt, ctl.poses.progress)
             helped = True
             if show_help and tech:

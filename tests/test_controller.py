@@ -119,9 +119,8 @@ def test_gesture_depends_on_tool_and_place(button):
     assert c.gesture_for((400, 400)) == "two_finger"
     c.do("draw")
     c.panel.is_open = True
-    assert c.gesture_for(c.panel.button_rects["ok"][:2]) == "two_finger"
-    x0, y0, x1, y1 = c.panel.pad_rect
-    assert c.gesture_for(((x0 + x1) / 2, (y0 + y1) / 2)) == "pinch"           # ô viết số: chụm như vẽ
+    assert c.gesture_for(c.panel.key_rects["ok"][:2]) == "two_finger"
+    assert c.gesture_for((400, 400)) == "two_finger"                          # bàn phím mở: không vẽ
 
 
 def test_recognized_shape_is_selected_and_tool_becomes_select(stroke):

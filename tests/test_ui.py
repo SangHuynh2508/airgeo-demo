@@ -93,8 +93,8 @@ def test_edit_panel_and_side_labels_paint(press):
     frame = np.zeros((720, 1280, 3), np.uint8)
     draw_tool_overlay(frame, c)
     draw_edit_panel(frame, c.panel, "cm", (640, 400))
-    x0, y0, x1, y1 = c.panel.rect
-    assert frame[y0, x0:x1].any()                        # viền bảng
+    x0, y0, x1, y1 = c.panel.key_rects["7"]
+    assert frame[y0, x0:x1].any()                        # viền phím
 
 
 def test_selected_circle_shows_its_radius():
@@ -438,11 +438,11 @@ def test_ok_is_primary_with_thick_border_not_a_selected_fill():
     c.panel.open(c.board.shapes[0], "AB", c.board)
     frame = np.zeros((720, 1280, 3), np.uint8)
     draw_edit_panel(frame, c.panel, "cm", None)
-    x0, y0, x1, y1 = (int(v) for v in c.panel.button_rects["ok"])
-    cx0, cy0, _, _ = (int(v) for v in c.panel.button_rects["cancel"])
+    x0, y0, x1, y1 = (int(v) for v in c.panel.key_rects["ok"])
+    cx0, cy0, _, _ = (int(v) for v in c.panel.key_rects["cancel"])
     assert tuple(frame[y0 + 6, x0 + 6]) != BUTTON_ON                    # không tô nền "đang bật"
-    assert frame[(y0 + y1) // 2, x0 + 2].min() > 150                    # viền dày
-    assert frame[cy0 + 20, cx0 + 2].max() < 100                         # nút thường: viền mảnh
+    assert frame[(y0 + y1) // 2, x0 + 2].max() > 150                    # viền dày, màu nhấn
+    assert frame[cy0 + 20, cx0 + 2].max() < 100                         # phím thường: viền mảnh
 
 
 def test_big_side_chips_do_not_sit_on_their_edge():

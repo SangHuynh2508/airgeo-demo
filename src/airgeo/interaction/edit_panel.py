@@ -1,22 +1,20 @@
-"""Bảng nhập số đo (logic và bố cục; vẽ ở ui/edit_panel.py).
+"""Bàn phím số nhập số đo (logic và bố cục; vẽ ở ui/edit_panel.py).
 
-Nhập số bằng 2 cách cùng lúc vào ô đang chọn:
-  - Viết số trên không trong ô viết (chụm ngón cái + trỏ như vẽ); gesture/digits.py nhận dạng từng chữ số.
-  - Bàn phím máy tính: số, dấu chấm, Backspace, Enter = OK, Tab = ô kế, Esc = Hủy.
-Nút (áp 2 ngón): `.` `←` (xóa chữ số cuối) `Xóa` (xóa cả ô) `OK` `Hủy`.
+Áp 2 ngón vào số trên cạnh -> bàn phím 3x4 (7 8 9 / 4 5 6 / 1 2 3 / . 0 ←) + OK / Hủy mở ở bên phải (chỗ cột Tính).
+Số đang gõ hiện ngay trên cạnh. Áp vào số trên cạnh khác thì chuyển sang nhập cạnh đó. Bàn phím máy tính cũng
+gõ được: số, dấu chấm, Backspace, Enter = OK, Tab = ô kế, Esc = Hủy.
 
-Bảng có đủ các ô của hình (tam giác AB BC CA, chữ nhật dai rong, tròn r) để nhập cả bộ số rồi dựng
-hình 1 lần. Chưa có tỉ lệ: ô đầu tiên có số làm chuẩn, ô trống giữ tỉ lệ cạnh như đang vẽ. Dựng xong hình được
-phóng to ra giữa vùng vẽ (construct.fit) – tỉ lệ px/cm nhân theo nên số đo giữ đúng số đã nhập.
+Bảng có đủ các ô của hình (tam giác AB BC CA, chữ nhật dai rong, tròn r) để dựng hình 1 lần. Chưa có tỉ lệ: ô đầu
+tiên có số làm chuẩn, ô trống giữ tỉ lệ cạnh như đang vẽ. Dựng xong hình được phóng to ra giữa vùng vẽ
+(construct.fit) – tỉ lệ px/cm nhân theo nên số đo giữ đúng số đã nhập.
+(Viết số trên không – gesture/digits.py – để dành cho việc "viết số ngay tại cạnh" sau này.)
 """
 from airgeo.geometry.construct import FIELD_LABELS, build, current_lengths, field_names, fit
 from airgeo.geometry.units import fmt_length, to_px, to_units, trim
-from airgeo.gesture.digits import DigitReader
 
 MAX_LEN = 8
-GAP = 12
-PAD_SLOP = 16       # chụm (trung điểm cái-trỏ) lệch mép ô viết tới chừng này vẫn là viết; ô / nút cách xa hơn
-BUTTONS = ["dot", "back", "clear", "ok", "cancel"]
+GAP = 10
+KEYS = ["7", "8", "9", "4", "5", "6", "1", "2", "3", ".", "0", "<-"]
 
 
 class EditPanel:
@@ -25,32 +23,24 @@ class EditPanel:
         self.is_open = False
         self.kind, self.fields, self.values = None, [], {}
         self.focus, self.fresh, self.error = None, False, ""
-        self.base, self.cur = "", None          # phần số có trước khi viết / nét đang viết
-        self._layout()
-        self.reader = DigitReader(self.pad_rect[3] - self.pad_rect[1])
+        self._layout(config.toolbar_height)
 
-    def _layout(self):
+    def _layout(self, top):
+        """Lưới 3x4 + cột OK / Hủy sát mép phải, dưới dải nút trên cùng (chừa dòng tiêu đề), đáy <= 0.6 H:
+        tay đưa thấp hơn thì cổ tay ra khỏi khung hình, MediaPipe mất tay."""
         g = GAP
-        pw = min(760, self.W - 2 * g)
-        bh = 56 if self.H >= 600 else 44
-        s = 2 * PAD_SLOP
-        # bảng sát mép trên, ô viết vừa đủ để hàng nút OK / Hủy không thấp hơn 0.6 H (≈ y 430 ở khung 720):
-        # với nút thấp thì cổ tay ra khỏi mép dưới khung hình, MediaPipe mất tay
-        pad_h = max(110, min(220, int(0.6 * self.H) - g - (100 + bh + 3 * g + s)))
-        ph = 40 + 60 + pad_h + bh + 34 + 5 * g + s
-        x0, y0 = (self.W - pw) // 2, g
-        ix, iw = x0 + g, pw - 2 * g
-        self.rect = (x0, y0, x0 + pw, y0 + ph)
-        self.title_pos = (ix, y0 + g)
-        fy = y0 + g + 40
-        fw = (iw - 2 * g) // 3
-        self.field_rects = [(ix + i * (fw + g), fy, ix + i * (fw + g) + fw, fy + 60) for i in range(3)]
-        py = fy + 60 + g + PAD_SLOP
-        self.pad_rect = (ix, py, ix + iw, py + pad_h)
-        by = py + pad_h + g + PAD_SLOP
-        bw = (iw - 4 * g) // 5
-        self.button_rects = {b: (ix + i * (bw + g), by, ix + i * (bw + g) + bw, by + bh) for i, b in enumerate(BUTTONS)}
-        self.error_pos = (ix, by + bh + g // 2)
+        y0 = top + 46
+        k = min(80, int((0.6 * self.H - y0 - 3 * g) / 4))      # cao phím (720p: phím vuông 80)
+        kw = max(k, 48)                                          # khung 480: phím thấp thì rộng ra cho dễ trúng
+        ok_w = int(kw * 1.4)
+        x0 = self.W - 10 - ok_w - g - 3 * kw - 2 * g
+        self.key_rects = {ch: (x0 + (i % 3) * (kw + g), y0 + (i // 3) * (k + g),
+                               x0 + (i % 3) * (kw + g) + kw, y0 + (i // 3) * (k + g) + k) for i, ch in enumerate(KEYS)}
+        ax = x0 + 3 * (kw + g)
+        self.key_rects["cancel"] = (ax, y0, ax + ok_w, y0 + 2 * k + g)
+        self.key_rects["ok"] = (ax, y0 + 2 * (k + g), ax + ok_w, y0 + 4 * k + 3 * g)
+        self.title_pos = (x0, y0 - 40)
+        self.error_pos = (x0, y0 + 4 * k + 3 * g + 8)
 
     # ---- Mở / đóng ----
     def open(self, shape, field, board):
@@ -64,24 +54,20 @@ class EditPanel:
 
     def close(self):
         self.is_open = False
-        self.cur = None
 
     # ---- Nhập số ----
     def focus_field(self, f):
         self.focus, self.fresh = f, True
-        self.reader.clear()
-        self.cur = None
 
     def next_field(self):
         i = self.fields.index(self.focus)
         self.focus_field(self.fields[(i + 1) % len(self.fields)])
 
     def type(self, ch):
-        """Bàn phím / nút: chữ số, ".", "<-". Phần đã viết trong ô viết được giữ lại thành số thường."""
-        self.reader.clear()
+        """Phím số, ".", "<-". Phím đầu tiên sau khi chọn ô thay hẳn số điền sẵn."""
         v = self.values[self.focus]
         if self.fresh and ch != "<-":
-            v = ""                      # phím đầu tiên sau khi chọn ô thay hẳn số điền sẵn
+            v = ""
         self.fresh = False
         if ch == "<-":
             v = v[:-1]
@@ -91,38 +77,6 @@ class EditPanel:
             v += ch
         self.values[self.focus] = v
         self.error = ""
-
-    def in_pad(self, pos):
-        x0, y0, x1, y1 = self.pad_rect
-        return x0 - PAD_SLOP <= pos[0] <= x1 + PAD_SLOP and y0 - PAD_SLOP <= pos[1] <= y1 + PAD_SLOP
-
-    def _pen(self, ev):
-        """Nét viết trong ô viết: down bắt đầu, move nối thêm, up nhận dạng lại cả dãy."""
-        if ev.kind == "down":
-            if not self.reader.groups:      # chữ số viết đầu tiên thay số điền sẵn, sau khi gõ thì viết tiếp vào
-                self.base = "" if self.fresh else self.values[self.focus]
-            self.cur = [ev.pos]
-        elif ev.kind == "move":
-            self.cur.append(ev.pos)
-        elif ev.kind == "up":
-            self.reader.add(self.cur, self.base)
-            self.cur = None
-            if self.reader.groups:          # chụm chập chờn bị bỏ thì ô giữ nguyên
-                self.values[self.focus] = (self.base + self.reader.text)[:MAX_LEN]
-                self.fresh, self.error = False, ""
-
-    def press(self, name):
-        if name == "back":
-            if self.reader.groups:
-                self.reader.pop()
-                self.values[self.focus] = self.base + self.reader.text
-            else:
-                self.type("<-")
-        elif name == "dot":
-            self.type(".")
-        elif name == "clear":
-            self.reader.clear()
-            self.values[self.focus], self.base, self.fresh = "", "", False
 
     # ---- OK ----
     def submit(self, board, box):
@@ -167,37 +121,27 @@ class EditPanel:
 
     # ---- Con trỏ / bàn phím ----
     def hit(self, pos):
-        def inside(r):
-            return r[0] <= pos[0] <= r[2] and r[1] <= pos[1] <= r[3]
-        for f, r in zip(self.fields, self.field_rects):
-            if inside(r):
-                return ("field", f)
-        for b, r in self.button_rects.items():
-            if inside(r):
-                return ("button", b)
-        return None
+        return next((n for n, r in self.key_rects.items() if r[0] <= pos[0] <= r[2] and r[1] <= pos[1] <= r[3]), None)
 
     def on_event(self, ev, ctl):
-        """Khi bảng mở, mọi lần chụm thuộc về bảng. Chụm bắt đầu trong ô viết là viết; còn lại chỉ lúc bắt đầu chụm
-        (down) mới bấm."""
-        if self.cur is not None or (ev.kind == "down" and self.in_pad(ev.pos)):
-            if ev.kind != "hover":
-                self._pen(ev)
-            return
+        """Khi bảng mở, mọi lần áp 2 ngón thuộc về bảng; chỉ lúc bắt đầu (down) mới bấm. Ngoài phím: số trên cạnh
+        khác của hình thì chuyển sang ô đó, chỗ khác bỏ qua."""
         if ev.kind != "down":
             return
-        h = self.hit(ev.pos)
-        if h is None:
-            return
-        what, arg = h
-        if what == "field":
-            self.focus_field(arg)
-        elif arg == "ok":
+        name = self.hit(ev.pos)
+        if name == "ok":
             self.submit(ctl.board, ctl.fit_box)
-        elif arg == "cancel":
+        elif name == "cancel":
             self.close()
+        elif name:
+            self.type(name)
         else:
-            self.press(arg)
+            from airgeo.ui.render import edge_labels    # render nhập controller -> nhập muộn tránh vòng lặp
+            shape = ctl.board.get(self.shape_id)
+            for f, _, (x, y), (hw, hh) in edge_labels(shape, ctl.board.scale, ctl.board.unit, True) if shape else []:
+                if f in self.fields and abs(ev.pos[0] - x) <= hw and abs(ev.pos[1] - y) <= hh:
+                    self.focus_field(f)
+                    return
 
     def key(self, code, ctl):
         """Bàn phím máy tính khi bảng mở. Trả về True nếu đã dùng phím."""

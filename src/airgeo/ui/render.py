@@ -377,13 +377,21 @@ def _draw_selected(img, ctl, tool, shape):
     if shape["kind"] == "triangle" and key == "area":
         draw_height(img, shape["pts"], b.scale, b.unit, AREA_COLOR)
     editing = (p.focus, p.values[p.focus]) if p.is_open and p.shape_id == shape["id"] else None
+    if editing:                               # cạnh đang nhập sáng vàng (chữ nhật: cả 2 cạnh cùng ô)
+        if shape["kind"] == "circle":
+            c, r = shape["center"], shape["radius"]
+            cv2.line(img, ip(c), ip((c[0] + r, c[1])), PRESS_COLOR, 4, cv2.LINE_AA)
+        for f, a, q in edges(shape):
+            if f == p.focus:
+                cv2.line(img, ip(a), ip(q), PRESS_COLOR, 6, cv2.LINE_AA)
     # khung các viên + dòng công thức giữ lại để tay cầm xoay không đè lên
     tool.avoid = draw_labels(img, shape, b.scale, b.unit, True, editing, angles, ctl.bounds[1], tool.menu_x, lit)
-    name = shape_name(shape)                  # tên hình làm tiêu đề cột Tính, căn phải theo cột
-    w, _ = text_size([name], 22, True)
-    _label_chip(img, [name], (tool.menu_x + MENU_W - w - 10, tool.menu_y - 40), 22, bold=True)
-    for k, rect in tool.menu(shape):
-        draw_button(img, rect, MEASURE_LABELS[k], on=k in tool.show)
+    if not p.is_open:                         # bàn phím số mở thì nằm đúng chỗ cột Tính
+        name = shape_name(shape)              # tên hình làm tiêu đề cột Tính, căn phải theo cột
+        w, _ = text_size([name], 22, True)
+        _label_chip(img, [name], (tool.menu_x + MENU_W - w - 10, tool.menu_y - 40), 22, bold=True)
+        for k, rect in tool.menu(shape):
+            draw_button(img, rect, MEASURE_LABELS[k], on=k in tool.show)
     if key:
         tool.avoid.append(draw_formula(img, shape, key, b.scale, b.unit, tool.avoid, tool.menu_x, ctl.bounds[1]))
     draw_rotation_handle(img, shape, tool)
