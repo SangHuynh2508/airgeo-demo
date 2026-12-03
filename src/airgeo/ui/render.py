@@ -17,7 +17,8 @@ from airgeo.geometry.rotate import edge_angle
 from airgeo.geometry.shapes import is_right, shape_name
 from airgeo.geometry.units import round_sum, to_units, trim
 from airgeo.gesture.pinch import draw_point
-from airgeo.tools.select import HANDLE_R, MENU_W
+from airgeo.geometry.circles import circumcircle, incircle, touch_point
+from airgeo.tools.select import CIRCLES, HANDLE_R, MENU_W, STEPS
 from airgeo.tracking.hand_tracker import CONNECTIONS
 from airgeo.ui.text import put_text, text_size
 
@@ -355,7 +356,8 @@ def draw_hand(img, hand, res, show_skeleton, gesture="pinch", tool=None):
 
 SELECT_COLOR = (255, 200, 0)     # xanh dương nhạt: hình đang chọn
 ERASE_COLOR = (0, 0, 255)        # đỏ: hình sắp bị xóa
-MEASURE_LABELS = {"angles": "Góc", "perimeter": "Chu vi", "area": "Diện tích"}
+MEASURE_LABELS = {"angles": "Góc", "perimeter": "Chu vi", "area": "Diện tích", "circum": "Ngoại tiếp",
+                  "incircle": "Nội tiếp"}
 
 
 def draw_rotation_handle(img, shape, tool):
@@ -405,7 +407,7 @@ def draw_trash(img, near=False):
 
 
 LINE_COLOR = (255, 140, 230)          # đường phụ học sinh vẽ thêm (tím hồng, BGR) – khác màu hình, góc, công thức
-TICK = 7                              # nửa chiều dài vạch ký hiệu 2 đoạn bằng nhau (trung tuyến)
+TICK = 9                              # nửa chiều dài vạch ký hiệu 2 đoạn bằng nhau (trung tuyến)
 
 
 def _unit_vec(p, q):
@@ -413,12 +415,14 @@ def _unit_vec(p, q):
     return (q[0] - p[0]) / d, (q[1] - p[1]) / d
 
 
-def _tick(img, a, b, color):
-    """Vạch nhỏ vuông góc ở giữa đoạn ab (ký hiệu đoạn bằng nhau)."""
+def _tick(img, a, b, color, n=1):
+    """n vạch nhỏ vuông góc ở giữa đoạn ab (ký hiệu đoạn bằng nhau; cặp đoạn khác nhau thì số vạch khác nhau)."""
     ux, uy = _unit_vec(a, b)
-    m = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
-    cv2.line(img, ip((m[0] - uy * TICK, m[1] + ux * TICK)), ip((m[0] + uy * TICK, m[1] - ux * TICK)), color, 2,
-             cv2.LINE_AA)
+    for k in range(n):
+        d = (k - (n - 1) / 2) * 5
+        m = ((a[0] + b[0]) / 2 + ux * d, (a[1] + b[1]) / 2 + uy * d)
+        cv2.line(img, ip((m[0] - uy * TICK, m[1] + ux * TICK)), ip((m[0] + uy * TICK, m[1] - ux * TICK)), color, 2,
+                 cv2.LINE_AA)
 
 
 def _arc(img, v, p, q, r, color):
@@ -462,6 +466,67 @@ def draw_lines(img, shape, scale=None, unit="cm", selected=False):
         _value(img, FEET[snap], (end[0] + nx * 22 + ux * 18 * side, end[1] + ny * 22 + uy * 18 * side), LINE_COLOR)
 
 
+CIRCLE_COLOR = (255, 190, 70)         # đường tròn ngoại / nội tiếp và các bước dựng (xanh da trời, BGR)
+
+
+def _through(img, m, d, target, color):
+    """Đường nét đứt qua m theo hướng d, đủ dài để đi qua target (tâm O / I) thêm 40 px, phía kia 30 px."""
+    s = (target[0] - m[0]) * d[0] + (target[1] - m[1]) * d[1]
+    a, b = min(-30.0, s - 40), max(30.0, s + 40)
+    dashed_line(img, (m[0] + d[0] * a, m[1] + d[1] * a), (m[0] + d[0] * b, m[1] + d[1] * b), color)
+
+
+def draw_circle_steps(img, shape, which, step):
+    """Dựng đường tròn ngoại tiếp ("circum") / nội tiếp ("incircle") tam giác tới bước step (1..STEPS), như SGK:
+    ngoại tiếp – bước 1..3 lần lượt trung trực AB, BC, CA (ô vuông ở trung điểm, vạch đoạn bằng nhau), từ bước 2 có
+    giao điểm O (3 đường đồng quy), bước 4 đường tròn tâm O bán kính R = OA;
+    nội tiếp – bước 1..3 phân giác góc A, B, C (2 cung bằng nhau), giao điểm I, bước 4 hạ vuông góc từ I xuống 3
+    cạnh (tiếp điểm, ô vuông) và đường tròn tâm I bán kính r. Trả về khung đường tròn khi đã vẽ (công thức tránh)."""
+    pts, col = shape["pts"], CIRCLE_COLOR
+    found = circumcircle(pts) if which == "circum" else incircle(pts)
+    if found is None:
+        return None
+    c, r = found
+    for i in range(min(step, 3)):
+        p, q = pts[i], pts[(i + 1) % 3]
+        if which == "circum":                                       # trung trực cạnh pq
+            m = ((p[0] + q[0]) / 2, (p[1] + q[1]) / 2)
+            ux, uy = _unit_vec(p, q)
+            nx, ny = -uy, ux
+            o = pts[(i + 2) % 3]                                    # ô vuông quay vào phía trong tam giác
+            if nx * (o[0] - m[0]) + ny * (o[1] - m[1]) < 0:
+                nx, ny = -nx, -ny
+            _through(img, m, (nx, ny), c, col)
+            right_mark(img, m, q, (m[0] + nx * 20, m[1] + ny * 20), col, 10)
+            _tick(img, p, m, col, i + 1)
+            _tick(img, m, q, col, i + 1)
+        else:                                                       # phân giác góc tại đỉnh i
+            v, prev = pts[i], pts[i - 1]
+            dx, dy = _unit_vec(v, c)
+            _through(img, v, (dx, dy), c, col)
+            _arc(img, v, prev, c, ANGLE_R + 10 + 4 * i, col)
+            _arc(img, v, c, q, ANGLE_R + 10 + 4 * i, col)
+    if step >= 2:
+        cv2.circle(img, ip(c), 5, col, -1, cv2.LINE_AA)
+        _value(img, "O" if which == "circum" else "I", (c[0] + 18, c[1] - 18), col)
+    if step < STEPS:
+        return None
+    if which == "circum":
+        dashed_line(img, c, pts[0], col)
+        m = ((c[0] + pts[0][0]) / 2, (c[1] + pts[0][1]) / 2)
+        _value(img, "R", (m[0], m[1] - 18), col)
+    else:
+        for i in range(3):
+            p, q = pts[i], pts[(i + 1) % 3]
+            t = touch_point(c, p, q)
+            dashed_line(img, c, t, col)
+            foot_mark(img, c, t, p, q, col)
+            if i == 2:
+                _value(img, "r", ((c[0] + t[0]) / 2 + 14, (c[1] + t[1]) / 2 - 14), col)
+    cv2.circle(img, ip(c), int(round(r)), col, 2, cv2.LINE_AA)
+    return c[0] - r, c[1] - r, c[0] + r, c[1] + r
+
+
 def draw_tool_overlay(img, ctl):
     """Nhãn mọi hình trên bảng (chữ đỉnh, số trên cạnh – không cần chọn mới thấy); hình đang chọn (công cụ Chọn) có
     thêm viền, góc, cột Tính, công thức; hình dưới con trỏ sắp bị xóa (công cụ Xóa) viền đỏ."""
@@ -503,6 +568,8 @@ def _draw_selected(img, ctl, tool, shape):
     angles = "angles" in tool.show
     if angles:
         draw_angles(img, shape)
+    circle = next((k for k in CIRCLES if k in tool.show), None) if shape["kind"] == "triangle" else None
+    circle_box = draw_circle_steps(img, shape, circle, tool.step) if circle else None
     if shape["kind"] == "triangle" and key == "area":
         draw_height(img, shape["pts"], b.scale, b.unit, AREA_COLOR)
     if shape["kind"] == "trap":               # đường cao hình thang luôn hiện khi chọn (h là ô nhập)
@@ -520,21 +587,25 @@ def _draw_selected(img, ctl, tool, shape):
                 cv2.line(img, ip(a), ip(q), PRESS_COLOR, 6, cv2.LINE_AA)
     # khung các viên + dòng công thức giữ lại để tay cầm xoay không đè lên
     tool.avoid = draw_labels(img, shape, b.scale, b.unit, True, editing, angles, ctl.bounds[1], tool.menu_x, lit)
+    if circle_box:                            # công thức đặt ngoài đường tròn
+        tool.avoid.append(circle_box)
     if not p.is_open:                         # bàn phím số mở thì nằm đúng chỗ cột Tính
         name = shape_name(shape)              # tên hình làm tiêu đề cột Tính, căn phải theo cột
         w, _ = text_size([name], 22, True)
         _label_chip(img, [name], (tool.menu_x + MENU_W - w - 10, tool.menu_y - 40), 22, bold=True)
         for k, rect in tool.menu(shape):
-            draw_button(img, rect, MEASURE_LABELS[k], on=k in tool.show)
-    if key:
-        tool.avoid.append(draw_formula(img, shape, key, b.scale, b.unit, tool.avoid, tool.menu_x, ctl.bounds[1]))
+            label = MEASURE_LABELS[k] + (f" {tool.step}/{STEPS}" if k in CIRCLES and k in tool.show else "")
+            draw_button(img, rect, label, on=k in tool.show)
+    fkey = key or (circle if circle and tool.step >= STEPS else None)
+    if fkey:
+        tool.avoid.append(draw_formula(img, shape, fkey, b.scale, b.unit, tool.avoid, tool.menu_x, ctl.bounds[1]))
     draw_rotation_handle(img, shape, tool)
     if tool._dragging and not tool.rotation:
         draw_trash(img, tool.near_trash)
 
 
 PERIM_COLOR, AREA_COLOR = (0, 165, 255), (80, 220, 80)     # cam: chu vi, xanh lá: diện tích (BGR)
-KEY_COLOR = {"perimeter": PERIM_COLOR, "area": AREA_COLOR}
+KEY_COLOR = {"perimeter": PERIM_COLOR, "area": AREA_COLOR, "circum": (255, 190, 70), "incircle": (255, 190, 70)}
 # S = ½·AB·h, S = AB·BC, S = πr² (bán kính), S = ½·(AB + CD)·h (chỉ số 4: viên đường cao, sau 4 cạnh)
 AREA_EDGES = {"triangle": [0], "rect": [0, 1], "circle": [0], "trap": [0, 2, 4]}
 FORMULA_SIZE, FORMULA_GAP = 30, 14   # cỡ chữ công thức (kết quả +6, đậm); khoảng cách tới hình / nhãn

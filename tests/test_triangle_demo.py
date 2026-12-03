@@ -193,3 +193,86 @@ def test_altitude_line_is_drawn_with_its_foot_letter_and_right_angle(monkeypatch
     f = _frame(c)
     assert "H" in calls and "M" in calls
     assert f[486:491, 414:419].any()                                   # ô vuông ở chân H
+
+
+# ---- Đường tròn ngoại tiếp / nội tiếp, dựng từng bước ----
+TRI_345 = {"kind": "triangle", "pts": [(300.0, 500.0), (600.0, 500.0), (600.0, 100.0)]}   # AB 3, BC 4, CA 5 (100 px/cm)
+
+
+def test_circumcenter_and_incenter():
+    from airgeo.geometry.circles import circumcircle, incircle
+    (o, r) = circumcircle(TRI_345["pts"])
+    assert o == pytest.approx((450, 300)) and r == pytest.approx(250)     # vuông: tâm là trung điểm cạnh huyền
+    (i, ri) = incircle(TRI_345["pts"])
+    assert i == pytest.approx((500, 400)) and ri == pytest.approx(100)
+    (o2, r2) = circumcircle(TRI["pts"])
+    assert all(math.dist(o2, p) == pytest.approx(r2) for p in TRI["pts"])
+
+
+def test_circle_formulas_reuse_the_numbers_on_the_board():
+    from airgeo.geometry.formulas import formula
+    s = dict(TRI_345, id=1)
+    assert formula(s, "circum", 100.0, "cm") == ("R = AB · BC · CA / 4S", "3 · 4 · 5 / (4 · 6)", "2.5 cm")
+    assert formula(s, "incircle", 100.0, "cm") == ("r = S / p", "6 / 6", "1 cm")
+    assert formula(s, "circum", None, "cm") == ("R = AB · BC · CA / 4S", None, None)
+
+
+def _press_menu(c, sel, key, press):
+    rect = dict(sel.menu(c.board.get(1)))[key]
+    press(c, ((rect[0] + rect[2]) / 2, (rect[1] + rect[3]) / 2))
+
+
+def test_circle_buttons_step_through_the_construction_then_turn_off(press):
+    c, sel = _selected(TRI, {"angles", "area"})
+    for step in (1, 2, 3, 4):
+        _press_menu(c, sel, "circum", press)
+        assert "circum" in sel.show and sel.step == step
+    assert "area" not in sel.show and "angles" in sel.show          # 1 dòng công thức dưới hình
+    _press_menu(c, sel, "circum", press)
+    assert "circum" not in sel.show
+    _press_menu(c, sel, "circum", press)
+    _press_menu(c, sel, "incircle", press)
+    assert sel.show == {"angles", "incircle"} and sel.step == 1
+    _press_menu(c, sel, "perimeter", press)
+    assert sel.show == {"angles", "perimeter"}
+
+
+def test_circumcircle_that_would_leave_the_board_shrinks_the_shape_keeping_numbers(press):
+    from airgeo.geometry.circles import circumcircle
+    from airgeo.geometry.construct import current_lengths
+    wide = {"kind": "triangle", "pts": [(200.0, 520.0), (900.0, 520.0), (420.0, 450.0)]}   # tù: tâm O xa dưới
+    c, sel = _selected(wide)
+    before = {k: v / c.board.scale for k, v in current_lengths(c.board.get(1)).items()}
+    _press_menu(c, sel, "circum", press)
+    (ox, oy), r = circumcircle(c.board.get(1)["pts"])
+    x0, y0, x1, y1 = c.fit_box
+    assert x0 - 1 <= ox - r and ox + r <= x1 + 1 and y0 - 1 <= oy - r and oy + r <= y1 + 1
+    after = {k: v / c.board.scale for k, v in current_lengths(c.board.get(1)).items()}
+    assert after == pytest.approx(before)
+
+
+def test_circumcircle_steps_are_drawn(monkeypatch):
+    import airgeo.ui.render as render
+    calls, real = [], render.put_text
+    monkeypatch.setattr(render, "put_text", lambda img, lines, *a, **kw: (calls.append(" ".join(lines)),
+                                                                          real(img, lines, *a, **kw))[1])
+    buttons, real_b = [], render.draw_button
+    monkeypatch.setattr(render, "draw_button", lambda img, rect, label, *a, **kw: (buttons.append(label),
+                                                                                  real_b(img, rect, label, *a, **kw)))
+    c, sel = _selected(TRI_345, {"circum"})
+    sel.step = 1
+    _frame(c)
+    assert "O" not in calls and "Ngoại tiếp 1/4" in buttons
+    sel.step = 4
+    calls.clear()
+    f = _frame(c)
+    assert "O" in calls and "R = AB · BC · CA / 4S = " in calls
+    assert f[46:55, 445:456].any()                                     # đỉnh đường tròn (450, 50)
+
+
+def test_incircle_last_step_marks_the_right_angles_at_the_touch_points(monkeypatch):
+    c, sel = _selected(TRI_345, {"incircle"})
+    sel.step = 4
+    f = _frame(c)
+    assert f[396:404, 396:404].any()                                   # đỉnh trái đường tròn (400, 400)
+    assert f[486:491, 482:487].any()                                   # ô vuông tại tiếp điểm (500, 500), về phía A

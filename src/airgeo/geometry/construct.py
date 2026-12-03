@@ -55,10 +55,11 @@ def edges(shape):
     return [(f, pts[i], pts[(i + 1) % len(pts)]) for i, f in enumerate(EDGE_FIELDS.get(shape["kind"], []))]
 
 
-def fit(shape, box):
+def fit(shape, box, bounds=None):
     """Co giãn hình quanh tâm khung bao cho vừa khít box (x0, y0, x1, y1), giữ tỉ lệ, rồi dời vào giữa box
-    (học sinh nhìn rõ: hình luôn to và ở giữa). Trả về (hình mới, hệ số k)."""
-    x0, y0, x1, y1 = bbox(shape)
+    (học sinh nhìn rõ: hình luôn to và ở giữa). bounds: khung cần vừa thay cho khung bao hình (vd. cả đường tròn
+    ngoại tiếp). Trả về (hình mới, hệ số k)."""
+    x0, y0, x1, y1 = bounds or bbox(shape)
     lo, hi = (x0, y0), (x1, y1)
     w, h = hi[0] - lo[0], hi[1] - lo[1]
     k = min((box[2] - box[0]) / w, (box[3] - box[1]) / h)

@@ -78,7 +78,8 @@ def test_measure_menu_depends_on_kind():
     from airgeo.tools.select import SelectTool
     tool = SelectTool(Config(), 1280)
     keys = lambda kind, **extra: [k for k, _ in tool.menu({"kind": kind, "pts": [], **extra})]  # noqa: E731
-    assert keys("triangle") == ["angles", "perimeter", "area"] == keys("rect")     # cạnh ghi trên nhãn cạnh
+    assert keys("rect") == ["angles", "perimeter", "area"]                         # cạnh ghi trên nhãn cạnh
+    assert keys("triangle") == ["angles", "perimeter", "area", "circum", "incircle"]   # + đường tròn ngoại / nội tiếp
     assert keys("circle") == ["perimeter", "area"]
     assert keys("free") == []
     assert all(1280 - 170 <= r[0] and r[2] <= 1280 and r[1] >= 70 for _, r in tool.menu(TRI))

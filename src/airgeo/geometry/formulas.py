@@ -20,7 +20,8 @@ def triangle_height(pts):
 
 
 # tên cạnh theo tên đỉnh (chữ nhật ABCD: AB = dài, BC = rộng), khớp số ghi trên cạnh
-_FORMULAS = {"triangle": {"perimeter": "P = AB + BC + CA", "area": "S = ½ · AB · h"},
+_FORMULAS = {"triangle": {"perimeter": "P = AB + BC + CA", "area": "S = ½ · AB · h",
+                          "circum": "R = AB · BC · CA / 4S", "incircle": "r = S / p"},
              "rect": {"perimeter": "P = 2 · (AB + BC)", "area": "S = AB · BC"},
              "circle": {"perimeter": "C = 2πr", "area": "S = πr²"},
              "trap": {"perimeter": "P = AB + BC + CD + DA", "area": "S = ½ · (AB + CD) · h"}}
@@ -30,7 +31,7 @@ def formula(shape, key, scale, unit):
     """(công thức, thế số, kết quả) – render ghép thành 1 dòng "P = AB + BC + CA = 3 + 4 + 5 = 12 cm".
     None nếu hình / phép tính không có công thức. Chưa có tỉ lệ: (công thức, None, None) – không hiện số px."""
     kind = shape["kind"]
-    if kind not in _FORMULAS or key not in ("perimeter", "area"):
+    if key not in _FORMULAS.get(kind, {}):
         return None
     if scale is None:
         return _FORMULAS[kind][key], None, None
@@ -40,6 +41,16 @@ def formula(shape, key, scale, unit):
 
     # kết quả tính từ chính các số đang hiện ở dòng thế số: học sinh bấm máy tính lại ra đúng số đó
     cur, per = current_lengths(shape), key == "perimeter"
+    if kind == "triangle" and key in ("circum", "incircle"):
+        # S lấy đúng như dòng Diện tích (½ · AB · h với số đã làm tròn), p = nửa chu vi
+        a, b, c, h = n(cur["AB"]), n(cur["BC"]), n(cur["CA"]), n(triangle_height(shape["pts"])[2])
+        s = float(trim(round(a * h / 2, 9)))
+        if key == "circum":
+            sub, val = f"{trim(a)} · {trim(b)} · {trim(c)} / (4 · {trim(s)})", a * b * c / (4 * s)
+        else:
+            p = (a + b + c) / 2
+            sub, val = f"{trim(s)} / {trim(p)}", s / p
+        return _FORMULAS[kind][key], sub, f"{trim(round(val, 9))} {unit}"
     if kind == "triangle":
         a, b, c, h = n(cur["AB"]), n(cur["BC"]), n(cur["CA"]), n(triangle_height(shape["pts"])[2])
         sub, val = (f"{trim(a)} + {trim(b)} + {trim(c)}", a + b + c) if per else (f"½ · {trim(a)} · {trim(h)}",

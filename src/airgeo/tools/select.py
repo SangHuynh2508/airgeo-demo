@@ -19,10 +19,13 @@ from airgeo.geometry.hit import bbox, contains, distance_to_shape
 from airgeo.geometry.rotate import SNAP_DEG, center, rotate_points, snap_delta
 
 # độ dài cạnh / bán kính luôn ghi trên cạnh (render.edge_labels) nên cột Tính chỉ còn góc, chu vi, diện tích
-MEASURES = {"triangle": ["angles", "perimeter", "area"],
+MEASURES = {"triangle": ["angles", "perimeter", "area", "circum", "incircle"],
             "rect": ["angles", "perimeter", "area"], "trap": ["angles", "perimeter", "area"],
             "circle": ["perimeter", "area"]}
 MENU_W, MENU_H, MENU_GAP = 150, 44, 8
+CIRCLES = ("circum", "incircle")      # đường tròn ngoại / nội tiếp tam giác: mỗi lần bấm hiện thêm 1 bước dựng
+STEPS = 4                             # 3 đường (trung trực / phân giác) lần lượt -> đường tròn + công thức
+FORMULA_KEYS = ("perimeter", "area") + CIRCLES     # mỗi lúc 1 dòng công thức dưới hình
 HANDLE_OFFSET = 32
 HANDLE_R, HANDLE_HIT = 20, 35     # bán kính vẽ / vùng bấm tay cầm xoay (px)
 HANDLE_NEAR = 110                 # tay cầm cách nét hình không quá chừng này px (góc khung bao trống xa hình thì bỏ)
@@ -45,6 +48,7 @@ class SelectTool:
         self.rotation = None        # đang xoay: {"pivot", "a0", "pts0", "kind", "applied", "pos"}
         self.selected = None        # id hình đang chọn
         self.show = set()           # số đo đang hiện của hình đang chọn
+        self.step = 1               # bước dựng đường tròn ngoại / nội tiếp đang hiện (1..STEPS)
         self._grab = None           # điểm bắt đầu chụm trên hình (None = lần chụm này không kéo gì)
         self._last = None
         self._dragging = False
@@ -116,8 +120,7 @@ class SelectTool:
         if ev.kind == "down":
             measure = self._menu_at(board, ev.pos)
             if measure:
-                other = {"perimeter": "area", "area": "perimeter"}.get(measure)   # 1 công thức dưới hình
-                self.show = (self.show ^ {measure}) - {other}
+                self._toggle(measure, ctl)
                 self._grab = None
                 return
             h = self.handle(board.get(self.selected)) if self.selected else None
@@ -194,6 +197,29 @@ class SelectTool:
                 self.selected, self.show = None, set()
             self._grab, self._dragging, self._clear_at, self._line = None, False, None, None
             self.rotation, self.near_trash = None, False
+
+    def _toggle(self, measure, ctl):
+        """Bật / tắt số đo. Đường tròn đang hiện thì bấm lại là sang bước dựng sau, hết bước thì tắt. Bật Ngoại tiếp
+        mà đường tròn ra ngoài vùng đặt hình (tam giác tù) thì thu hình lại cho vừa – tỉ lệ đổi theo, số đo giữ."""
+        if measure in CIRCLES and measure in self.show:
+            self.step += 1
+            if self.step > STEPS:
+                self.show = self.show - {measure}
+            return
+        on = measure not in self.show
+        self.show = self.show ^ {measure}
+        if on and measure in FORMULA_KEYS:
+            self.show -= set(FORMULA_KEYS) - {measure}
+        if on and measure in CIRCLES:
+            self.step = 1
+        if on and measure == "circum":
+            from airgeo.geometry.circles import circumcircle
+            c = circumcircle(ctl.board.get(self.selected)["pts"])
+            box = ctl.fit_box
+            if c:
+                (ox, oy), r = c
+                if not (box[0] <= ox - r and ox + r <= box[2] and box[1] <= oy - r and oy + r <= box[3]):
+                    ctl.board.fit(self.selected, box, (ox - r, oy - r, ox + r, oy + r))
 
     def _clamp(self, shape, dx, dy):
         """Dời (dx, dy) sao cho khung bao hình vẫn trong vùng vẽ; hình đã lỡ ra ngoài thì chỉ không cho ra thêm."""

@@ -84,13 +84,13 @@ class Board:
             self.begin()
             s.setdefault("lines", []).append(line)
 
-    def fit(self, sid, box):
+    def fit(self, sid, box, bounds=None):
         """Phóng / thu hình cho vừa box và ra giữa; tỉ lệ nhân theo nên số đo (cm) giữ nguyên. Không tự lưu Undo
         (đi cùng bước vẽ / sửa số đo)."""
         s = self.get(sid)
         if s is None:
             return
-        new, k = fit(s, box)
+        new, k = fit(s, box, bounds)
         self.shapes = [new if x["id"] == sid else x for x in self.shapes]
         if self.scale is not None:
             self.scale *= k
