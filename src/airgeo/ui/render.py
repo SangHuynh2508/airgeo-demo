@@ -407,6 +407,12 @@ def draw_tool_overlay(img, ctl):
     """Nhãn mọi hình trên bảng (chữ đỉnh, số trên cạnh – không cần chọn mới thấy); hình đang chọn (công cụ Chọn) có
     thêm viền, góc, cột Tính, công thức; hình dưới con trỏ sắp bị xóa (công cụ Xóa) viền đỏ."""
     tool, b = ctl.tools[ctl.tool], ctl.board
+    if ctl.tool == "draw":                    # cột "Vẽ hình": chọn loại tứ giác trước khi vẽ
+        from airgeo.tools.draw import KINDS
+        _label_chip(img, ["Vẽ hình"], (tool.menu_x + MENU_W - text_size(["Vẽ hình"], 22, True)[0] - 10,
+                                       tool.menu_y - 40), 22, bold=True)
+        for k, rect in tool.menu():
+            draw_button(img, rect, KINDS[k], on=k == tool.kind)
     sel = tool.selected if ctl.tool == "select" else None
     hov = getattr(tool, "hovered", None) if ctl.tool == "erase" else None
     for shape in b.shapes:

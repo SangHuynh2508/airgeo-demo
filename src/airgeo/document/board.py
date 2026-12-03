@@ -15,10 +15,10 @@ from airgeo.geometry.shapes import tidy
 from airgeo.geometry.units import UNITS
 
 
-def make_shape(raw):
+def make_shape(raw, want=None):
     """raw: [(x, y, t)] của nét -> hình đã nhận dạng, nắn (gần vuông / đều / cân...) và làm thẳng trục.
-    Không ra hình thì kind = "free"."""
-    return straighten(tidy(recognize(raw)))
+    want: loại hình chọn trước khi vẽ (recognize). Không ra hình thì kind = "free"."""
+    return straighten(tidy(recognize(raw, want)))
 
 
 def describe_result(shape):
@@ -64,10 +64,10 @@ class Board:
     def get(self, sid):
         return next((s for s in self.shapes if s["id"] == sid), None)
 
-    def add_stroke(self, raw):
+    def add_stroke(self, raw, want=None):
         """Nét đã nhận dạng thay hình cũ (1 bước Undo, tỉ lệ về chưa đặt vì hình mới chưa có số đo).
         Nét không ra hình: không thêm, không lưu Undo, trả về hình kind "free" (không có id)."""
-        shape = make_shape(raw)
+        shape = make_shape(raw, want)
         self.last_info = describe_result(shape)
         if shape["kind"] == "free":
             return shape

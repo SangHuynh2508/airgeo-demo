@@ -30,7 +30,8 @@ class Controller:
         self.toolbar = Toolbar(width, config)
         self.panel = EditPanel(config, width, height)
         self.width, self.height = width, height
-        self.tools = {"draw": DrawTool(), "select": SelectTool(config, width, height), "erase": EraseTool(config)}
+        sel = SelectTool(config, width, height)
+        self.tools = {"draw": DrawTool(sel.menu_x, sel.menu_y), "select": sel, "erase": EraseTool(config)}
         self.tool = "draw"
         self.menu = RadialMenu(width, height, config.toolbar_height, config.confirm_window,
                                right=self.tools["select"].menu_x - 210)     # không đè cột Tính + bảng công thức
@@ -89,7 +90,8 @@ class Controller:
     def gesture_for(self, pos):
         """Cử chỉ bấm ở chỗ con trỏ: vẽ trong vùng vẽ bằng chụm ngón cái + trỏ; thanh nút, bảng nhập,
         Chọn, Xóa, bàn phím số bằng áp 2 ngón trỏ + giữa (với tới mép trên camera mà ngón cái không bị mất)."""
-        if self.tool == "draw" and not self.panel.is_open and not self.menu.is_open and (pos is None or not self.toolbar.contains(pos)):
+        if (self.tool == "draw" and not self.panel.is_open and not self.menu.is_open
+                and (pos is None or not (self.toolbar.contains(pos) or self.tools["draw"].menu_at(pos)))):
             return "pinch"
         return "two_finger"
 

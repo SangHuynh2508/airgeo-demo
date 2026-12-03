@@ -15,6 +15,8 @@ import math
 import cv2
 import numpy as np
 
+from airgeo.geometry.shapes import _square
+
 MIN_CIRCULARITY = 0.1   # nét kín có độ tròn thấp hơn coi như không bao diện tích
 MIN_LENGTH = 60        # nét ngắn hơn (px) coi như chấm/nhiễu do chụm chập chờn, giữ nguyên
 CLOSED_GAP = 0.20       # khoảng hở 2 đầu mút / độ dài nét, nhỏ hơn -> nét kín
@@ -32,8 +34,10 @@ def _line_diff(p, q, r, s):
     return min(a, 180 - a)
 
 
-def recognize(points):
-    """points: danh sách (x, y, t). Trả về dict hình đã chuẩn hóa."""
+def recognize(points, want=None):
+    """points: danh sách (x, y, t). Trả về dict hình đã chuẩn hóa.
+    want: loại tứ giác học sinh chọn trước khi vẽ ("square" | "rect" | "trap"): nét kín nào cũng ép về loại đó,
+    bỏ qua ngưỡng tự nhận (thang vuông góc nhọn 75° tự nhận ra chữ nhật, đáy trên ngắn tự nhận ra tam giác)."""
     xy = np.array([(p[0], p[1]) for p in points], dtype=np.float32)
     info = {}  # các đại lượng dùng để quyết định, hiển thị lên HUD để chỉnh ngưỡng
     free = {"kind": "free", "pts": [tuple(p) for p in xy], "info": info}
@@ -63,6 +67,18 @@ def recognize(points):
     if circularity < MIN_CIRCULARITY:
         return free
 
+    if want in ("square", "rect"):
+        box = [tuple(map(float, p)) for p in cv2.boxPoints(cv2.minAreaRect(cnt))]
+        return {"kind": "rect", "pts": _square(box, 1.0) if want == "square" else box, "info": info}
+    if want == "trap":
+        # đếm lại đỉnh với epsilon nhỏ dần tới khi ra 4 (góc đáy trên ngắn bị approxPolyDP cắt mất)
+        quad = next((q for e in (APPROX_EPS, 0.03, 0.02, 0.05, 0.015, 0.06)
+                     if len(q := cv2.approxPolyDP(cnt, e * perim, True).reshape(-1, 2)) == 4), None)
+        if quad is None:
+            return free
+        a = [(float(x), float(y)) for x, y in quad]
+        d0, d1 = _line_diff(a[0], a[1], a[3], a[2]), _line_diff(a[1], a[2], a[0], a[3])
+        return {"kind": "trap", "pts": a if d0 <= d1 else a[1:] + a[:1], "info": info}   # cặp song song nhất là 2 đáy
     if v == 3:
         return {"kind": "triangle", "pts": [tuple(p) for p in approx], "info": info}
     if circularity >= CIRCLE_STRONG or (v >= 5 and circularity >= CIRCLE_WEAK):

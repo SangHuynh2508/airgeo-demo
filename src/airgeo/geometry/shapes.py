@@ -34,9 +34,10 @@ def _toward(p, q, v):
     return n if n[0] * (v[0] - m[0]) + n[1] * (v[1] - m[1]) >= 0 else (-n[0], -n[1])
 
 
-def _square(pts):
+def _square(pts, tol=SIDE_TOL):
+    """Chữ nhật 2 cạnh lệch <= tol -> hình vuông cùng tâm, cùng hướng (tol = 1: luôn ép vuông)."""
     w, h = math.dist(pts[0], pts[1]), math.dist(pts[1], pts[2])
-    if not _close(w, h, SIDE_TOL):
+    if not _close(w, h, tol):
         return pts
     s, (ux, uy), (vx, vy) = (w + h) / 4, _unit(pts[0], pts[1]), _unit(pts[1], pts[2])
     cx, cy = centroid(pts)
