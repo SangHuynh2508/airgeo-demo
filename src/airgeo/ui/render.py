@@ -177,16 +177,30 @@ def _bisector(v, p, n):
     return bx / b, by / b
 
 
+def right_mark(img, v, p, n, color, s=RIGHT_MARK):
+    """Ô vuông nhỏ ký hiệu góc vuông tại v, 2 cạnh hướng về p và n."""
+    d1, d2 = math.dist(v, p) or 1.0, math.dist(v, n) or 1.0
+    u1 = ((p[0] - v[0]) / d1, (p[1] - v[1]) / d1)
+    u2 = ((n[0] - v[0]) / d2, (n[1] - v[1]) / d2)
+    corner = [(v[0] + s * u1[0], v[1] + s * u1[1]), (v[0] + s * (u1[0] + u2[0]), v[1] + s * (u1[1] + u2[1])),
+              (v[0] + s * u2[0], v[1] + s * u2[1])]
+    cv2.polylines(img, [np.array([ip(q) for q in corner], np.int32)], False, color, 2, cv2.LINE_AA)
+
+
+def foot_mark(img, top, foot, a, b, color):
+    """Góc vuông ở chân đường cao top-foot trên đường thẳng ab (về phía đầu mút xa chân hơn: chân ngoài đoạn thì
+    ô vuông nằm trên phần kéo dài, phía hình)."""
+    if math.dist(top, foot) >= 1:
+        right_mark(img, foot, max((a, b), key=lambda q: math.dist(q, foot)), top, color)
+
+
 def draw_angle(img, v, p, n, angle):
     """Ký hiệu góc tại đỉnh v (2 cạnh tới p, n) như SGK: góc vuông = ô vuông nhỏ, góc khác = cung tròn nhỏ."""
     d1, d2 = math.dist(v, p) or 1.0, math.dist(v, n) or 1.0
     u1 = ((p[0] - v[0]) / d1, (p[1] - v[1]) / d1)
     u2 = ((n[0] - v[0]) / d2, (n[1] - v[1]) / d2)
     if is_right(angle):
-        s = RIGHT_MARK
-        corner = [(v[0] + s * u1[0], v[1] + s * u1[1]), (v[0] + s * (u1[0] + u2[0]), v[1] + s * (u1[1] + u2[1])),
-                  (v[0] + s * u2[0], v[1] + s * u2[1])]
-        cv2.polylines(img, [np.array([ip(q) for q in corner], np.int32)], False, ANGLE_COLOR, 2, cv2.LINE_AA)
+        right_mark(img, v, p, n, ANGLE_COLOR)
     else:
         a1, a2 = math.degrees(math.atan2(u1[1], u1[0])), math.degrees(math.atan2(u2[1], u2[0]))
         sweep = (a2 - a1) % 360
@@ -429,7 +443,7 @@ def _draw_selected(img, ctl, tool, shape):
         top, foot, _ = trap_height(shape["pts"])
         hc = AREA_COLOR if key == "area" else SELECT_COLOR
         dashed_line(img, top, foot, hc)
-        cv2.circle(img, ip(foot), 4, hc, -1)
+        foot_mark(img, top, foot, shape["pts"][0], shape["pts"][1], hc)
     editing = (p.focus, p.values) if p.is_open and p.shape_id == shape["id"] else None
     if editing:                               # cạnh đang nhập sáng vàng (chữ nhật: cả 2 cạnh cùng ô)
         if shape["kind"] == "circle":
@@ -488,7 +502,7 @@ def draw_height(img, pts, scale=None, unit="cm", color=SELECT_COLOR):
     if math.dist(a, foot) + math.dist(foot, b) > math.dist(a, b) + 1:
         dashed_line(img, min((a, b), key=lambda p: math.dist(p, foot)), foot, color)
     dashed_line(img, c, foot, color)
-    cv2.circle(img, ip(foot), 4, color, -1)
+    foot_mark(img, c, foot, a, b, color)
     label = ("h = BC" if math.dist(foot, b) < 1 else "h = CA" if math.dist(foot, a) < 1
              else "h" if scale is None else f"h = {trim(to_units(h, unit, scale))}")
     # viên nằm cạnh đường cao, lệch theo AB vào phía trong tam giác: đường cao trùng cạnh thì không đè nhãn cạnh
