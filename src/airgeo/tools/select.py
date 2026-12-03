@@ -12,13 +12,15 @@ Hình kéo không ra khỏi vùng vẽ (khung bao kẹp trong 0..W, top..H); tay
 
 Áp 2 ngón vào 1 đường phụ (đường cao, đường trung bình...) của hình đang chọn: chọn đường đó, cột Tính thành
 các công thức của đường (geometry/line_formulas.py); áp vào chỗ khác của hình thì về cột Tính của hình. Đầu đường
-phụ có chấm tròn: cầm kéo dọc cạnh (gần chỗ đặc biệt thì hít), kéo vào vùng xóa là xóa đường.
+phụ có chấm tròn: cầm kéo dọc cạnh (gần chỗ đặc biệt thì hít). Cầm thân đường kéo đi: đoạn nối 2 cạnh trượt giữ
+hướng (song song vẫn song song, dài / ngắn theo chỗ), đường từ đỉnh quay quanh đỉnh – vẽ lệch thì kéo cho đúng, khỏi
+vẽ lại. Kéo đường vào vùng xóa là xóa đường.
 
 Cả lần kéo / xoay là 1 bước Undo (begin() 1 lần lúc bắt đầu). Rung tay nhỏ hơn ngưỡng chỉ là chọn.
 """
 import math
 
-from airgeo.geometry.extra_lines import drag as drag_line, handles
+from airgeo.geometry.extra_lines import drag as drag_line, handles, slide
 from airgeo.geometry.extra_lines import ends
 from airgeo.geometry.hit import _segment_distance, bbox, contains, distance_to_shape
 from airgeo.geometry.line_formulas import options
@@ -60,7 +62,8 @@ class SelectTool:
         self._dragging = False
         self._snap = None           # bản sao Undo của lần kéo hiện tại
         self._clear_at = None       # điểm chạm vào chỗ trống: nhả tại đây thì bỏ chọn
-        self._line = None           # đang kéo đầu nào của đường phụ thứ mấy: (i, "p" / "q")
+        self._line = None           # đang kéo đầu nào của đường phụ thứ mấy: (i, "p" / "q" / "body")
+        self._body = None           # kéo thân đường: (đường lúc cầm, điểm cầm)
         self.line_sel = None        # đường phụ đang chọn (chỉ số trong shape["lines"]): cột Tính là công thức của nó
         self.line_show = None       # công thức đường phụ đang hiện dưới hình
 
@@ -160,6 +163,11 @@ class SelectTool:
                         self._line, self._grab, self._dragging = (i, which), ev.pos, False
                         self._pick_line(i)
                         return
+            i = self._line_at(shape, ev.pos) if shape else None
+            if i is not None:                                      # thân đường phụ: kéo cả đường
+                self._line, self._body, self._grab, self._dragging = (i, "body"), (shape["lines"][i], ev.pos), ev.pos, False
+                self._pick_line(i)
+                return
             shape, field = self._label_at(board, ev.pos)
             if field:
                 ctl.panel.open(shape, field, board)
@@ -201,7 +209,10 @@ class SelectTool:
                     self._line, self._grab, self._dragging, self.near_trash = None, None, False, False
                     ctl.notify("Đã xóa đường", ev.t)
                     return
-                shape["lines"][i] = drag_line(shape, shape["lines"][i], which, ev.pos)
+                new = slide(shape, *self._body, ev.pos) if which == "body" else drag_line(shape, shape["lines"][i],
+                                                                                          which, ev.pos)
+                if new:                                    # ra khỏi cạnh thì đứng yên ở chỗ cuối còn hợp lệ
+                    shape["lines"][i] = new
                 return
             if self.rotation:
                 self._rotate(board, ev.pos)

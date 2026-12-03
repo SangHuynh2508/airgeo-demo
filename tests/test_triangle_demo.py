@@ -474,3 +474,38 @@ def test_segments_are_drawn_with_their_marks():
     f = _frame(c)
     assert f[288:293, 420:440].any()                                  # MN // AB ở y = 290
     assert f[420:430, 420:430].any()                                  # đường trung bình từ (500,500) tới (350,350)
+
+
+# ---- Cầm thân đường kéo đi: đoạn nối 2 cạnh trượt giữ hướng (dài / ngắn theo), đường từ đỉnh quay quanh đỉnh ----
+
+
+def test_sliding_a_parallel_segment_keeps_it_parallel_and_it_grows_toward_the_base():
+    from airgeo.geometry.extra_lines import ends, kind, slide
+    s = dict(TRI, lines=[{"p": [2, 0.3], "q": [1, 0.5], "snap": "parallel", "k": 0, "a": "p"}])   # y = 290
+    line = s["lines"][0]
+    moved = slide(s, line, (430, 290), (430, 320))
+    p, q = ends(s, moved)
+    assert kind(s, moved) == "parallel" and p == pytest.approx((360, 320)) and q == pytest.approx((520, 320))
+    assert kind(s, slide(s, line, (430, 290), (430, 346))) == "midline"         # gần trung điểm: hít
+    assert slide(s, line, (430, 290), (430, 140)) is None                       # ra khỏi cạnh: không đi
+
+
+def test_sliding_a_line_from_a_vertex_turns_it_about_the_vertex():
+    from airgeo.geometry.extra_lines import slide
+    s = dict(TRI, lines=[{"v": 2, "e": 0, "t": 0.6, "snap": None}])
+    assert slide(s, s["lines"][0], (460, 350), (470, 400))["snap"] == "median"   # tia C -> (470,400) cắt AB ở (505,500)
+
+
+def test_dragging_a_line_by_its_body_moves_the_line_not_the_shape():
+    from airgeo.geometry.extra_lines import ends
+    from airgeo.interaction.pointer import PointerEvent
+    c, sel = _selected(dict(TRI, lines=[{"p": [0, 0.375], "q": [1, 0.8], "snap": "perp", "k": 0, "a": "p"}]))
+    for kind_, pos, t in (("down", (452, 400), 0.0), ("move", (480, 400), 0.1), ("move", (530, 400), 0.2),
+                          ("up", (530, 400), 0.3)):
+        c.dispatch(PointerEvent(kind_, pos, t))
+    s = c.board.get(1)
+    p, q = ends(s, s["lines"][0])
+    assert p == pytest.approx((528, 500)) and q == pytest.approx((528, 328)) and s["pts"] == TRI["pts"]
+    assert sel.line_sel == 0
+    c.do("undo")
+    assert ends(c.board.get(1), c.board.get(1)["lines"][0])[0] == pytest.approx((450, 500))

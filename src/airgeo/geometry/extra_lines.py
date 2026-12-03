@@ -263,3 +263,30 @@ def drag(shape, line, which, pos):
     if snap is None:
         return dict(free, **{which: [e, 0.5]})
     return dict(free, snap=snap, k=k, a=other)
+
+
+def slide(shape, line, grab, pos):
+    """Cầm thân đường (lúc cầm là line, ở grab) kéo tới pos. Đoạn nối 2 cạnh: trượt giữ nguyên hướng, 2 đầu vẫn trên
+    2 cạnh cũ nên dài / ngắn theo chỗ (gần đỉnh thì ngắn); 1 đầu tới gần trung điểm (MAGNET px) thì hít; đầu nào ra
+    khỏi cạnh thì None (đứng yên). Đường từ đỉnh: quay quanh đỉnh, chân là giao của tia đỉnh -> pos với cạnh."""
+    if "v" in line:
+        v = shape["pts"][line["v"]]
+        if math.dist(v, pos) < 10:
+            return None
+        return drag(shape, line, "q", _cross(shape, v, (pos[0] - v[0], pos[1] - v[1]), line["e"]))
+    a, b = ends(shape, line)
+    d = (b[0] - a[0], b[1] - a[1])
+    (e1, _), (e2, _) = line["p"], line["q"]
+
+    def at(s):                                        # 2 đầu của đường qua s theo hướng d
+        return _cross(shape, s, d, e1), _cross(shape, s, d, e2)
+
+    pa, pb = at((a[0] + pos[0] - grab[0], a[1] + pos[1] - grab[1]))
+    for end, e in ((pa, e1), (pb, e2)):
+        if math.dist(end, _mid(shape, e)) <= MAGNET:
+            pa, pb = at(_mid(shape, e))
+            break
+    ta, tb = _project(shape, e1, pa)[0], _project(shape, e2, pb)[0]
+    if not (0.02 <= ta <= 0.98 and 0.02 <= tb <= 0.98):
+        return None
+    return dict(line, p=[e1, ta], q=[e2, tb])
