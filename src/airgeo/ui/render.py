@@ -9,9 +9,10 @@ import cv2
 import numpy as np
 
 from airgeo.geometry.construct import edges, trap_height
-from airgeo.geometry.extra_lines import foot_names, line_end
+from airgeo.geometry.extra_lines import describe, ends, handles, kind, point_names
 from airgeo.geometry.formulas import formula, triangle_height
 from airgeo.geometry.hit import bbox, contains, distance_to_shape
+from airgeo.geometry.line_formulas import line_formula, options
 from airgeo.geometry.measure import POLYGONS, centroid, measure
 from airgeo.geometry.rotate import edge_angle
 from airgeo.geometry.shapes import is_right, shape_name
@@ -434,36 +435,80 @@ def _arc(img, v, p, q, r, color):
     cv2.ellipse(img, ip(v), (r, r), 0, a1, a1 + (a2 - a1) % 360, color, 2, cv2.LINE_AA)
 
 
-def draw_lines(img, shape, scale=None, unit="cm", selected=False):
+def _chevron(img, a, b, color, s=9):
+    """Mũi tên nhỏ ">" giữa đoạn ab, chỉ theo hướng a -> b (ký hiệu 2 đường song song)."""
+    ux, uy = _unit_vec(a, b)
+    tip = ((a[0] + b[0]) / 2 + ux * s / 2, (a[1] + b[1]) / 2 + uy * s / 2)
+    wing = [(tip[0] - ux * s + sgn * uy * s * 0.7, tip[1] - uy * s - sgn * ux * s * 0.7) for sgn in (1, -1)]
+    cv2.polylines(img, [np.array([ip(wing[0]), ip(tip), ip(wing[1])], np.int32)], False, color, 2, cv2.LINE_AA)
+
+
+def _past_edge(img, end, p, q, color):
+    """Đầu đường nằm ngoài đoạn cạnh pq (đường cao tam giác tù): kéo dài cạnh tới đó bằng nét đứt."""
+    if math.dist(p, end) + math.dist(end, q) > math.dist(p, q) + 1:
+        dashed_line(img, min((p, q), key=lambda x: math.dist(x, end)), end, color)
+
+
+def draw_lines(img, shape, scale=None, unit="cm", selected=False, pick=None):
     """Đường phụ vẽ thêm trên hình (geometry/extra_lines.py), ký hiệu như SGK: đường cao có ô vuông ở chân H,
-    trung tuyến có 2 vạch bằng nhau ở chân M, phân giác có 2 cung bằng nhau ở đỉnh (chân K). Chân ngoài cạnh (đường
-    cao tam giác tù): kéo dài cạnh bằng nét đứt. Hình đang chọn: chân có chấm tròn để cầm kéo dọc cạnh."""
-    pts = shape.get("pts", [])
-    for line, name in zip(shape.get("lines", []), foot_names(shape) if shape.get("lines") else []):
-        v, e = pts[line["v"]], line["e"]
-        p, q = pts[e], pts[(e + 1) % len(pts)]
-        end = line_end(shape, line)
-        if math.dist(p, end) + math.dist(end, q) > math.dist(p, q) + 1:
-            dashed_line(img, min((p, q), key=lambda x: math.dist(x, end)), end, LINE_COLOR)
-        cv2.line(img, ip(v), ip(end), LINE_COLOR, 3, cv2.LINE_AA)
-        snap = line["snap"]
-        if snap == "height":
-            foot_mark(img, v, end, p, q, LINE_COLOR)
-        elif snap == "median":
-            _tick(img, p, end, LINE_COLOR)
-            _tick(img, end, q, LINE_COLOR)
-        elif snap == "bisector":
-            _arc(img, v, p, end, ANGLE_R + 14, LINE_COLOR)
-            _arc(img, v, end, q, ANGLE_R + 14, LINE_COLOR)
+    trung tuyến có 2 vạch bằng nhau ở chân M, phân giác có 2 cung bằng nhau ở đỉnh (chân K); đoạn song song có mũi
+    tên ">" trên nó và trên cạnh song song, đoạn vuông góc có ô vuông, đường trung bình có vạch ở 2 nửa mỗi cạnh.
+    Đầu ngoài cạnh: kéo dài cạnh bằng nét đứt. Hình đang chọn: đầu đường có chấm tròn để cầm kéo dọc cạnh; đường
+    pick (đang chọn) sáng viền và ghi độ dài."""
+    pts, lines = shape.get("pts", []), shape.get("lines", [])
+    if not lines:
+        return
+    n, g = len(pts), centroid(pts)
+    for i, (line, names) in enumerate(zip(lines, point_names(shape))):
+        a, b = ends(shape, line)
+        k = kind(shape, line)
+        sides = [line["e"]] if "v" in line else [line["p"][0], line["q"][0]]
+        if i == pick:
+            cv2.line(img, ip(a), ip(b), SELECT_COLOR, 9, cv2.LINE_AA)
+        for e, end in zip(sides, (b,) if "v" in line else (a, b)):
+            _past_edge(img, end, pts[e], pts[(e + 1) % n], LINE_COLOR)
+        cv2.line(img, ip(a), ip(b), LINE_COLOR, 3, cv2.LINE_AA)
+        if "v" in line:
+            p, q = pts[line["e"]], pts[(line["e"] + 1) % n]
+            if k == "height":
+                foot_mark(img, a, b, p, q, LINE_COLOR)
+            elif k == "median":
+                _tick(img, p, b, LINE_COLOR)
+                _tick(img, b, q, LINE_COLOR)
+            elif k == "bisector":
+                _arc(img, a, p, b, ANGLE_R + 14, LINE_COLOR)
+                _arc(img, a, b, q, ANGLE_R + 14, LINE_COLOR)
+        elif k == "midline":
+            for m, (e, end) in enumerate(zip(sides, (a, b)), 1):      # 1 vạch ở 2 nửa cạnh này, 2 vạch cạnh kia
+                _tick(img, pts[e], end, LINE_COLOR, m)
+                _tick(img, end, pts[(e + 1) % n], LINE_COLOR, m)
+        elif k == "parallel":
+            c, d = pts[line["k"]], pts[(line["k"] + 1) % n]
+            s, t = (a, b) if (b[0] - a[0]) * (d[0] - c[0]) + (b[1] - a[1]) * (d[1] - c[1]) >= 0 else (b, a)
+            _chevron(img, s, t, LINE_COLOR)
+            _chevron(img, c, d, LINE_COLOR)
+        elif k == "perp":
+            e = line["k"]
+            top, foot = (a, b) if e == line["q"][0] else (b, a)
+            foot_mark(img, top, foot, pts[e], pts[(e + 1) % n], LINE_COLOR)
         if selected:
-            cv2.circle(img, ip(end), 8, LINE_COLOR, -1, cv2.LINE_AA)
-        # tên chân: phía trong hình (phía đỉnh), lệch dọc cạnh khỏi đường – phía ngoài là chỗ số đo cạnh
-        ux, uy = _unit_vec(p, q)
-        nx, ny = -uy, ux
-        if nx * (v[0] - end[0]) + ny * (v[1] - end[1]) < 0:
-            nx, ny = -nx, -ny
-        side = 1 if math.dist(end, q) >= math.dist(end, p) else -1       # phía còn nhiều cạnh
-        _value(img, name, (end[0] + nx * 22 + ux * 18 * side, end[1] + ny * 22 + uy * 18 * side), LINE_COLOR)
+            for _, h in handles(shape, line):
+                cv2.circle(img, ip(h), 8, LINE_COLOR, -1, cv2.LINE_AA)
+        # tên đầu mút trên cạnh: phía trong hình, lệch dọc cạnh khỏi đường – phía ngoài là chỗ số đo cạnh
+        for e, end, other, name in zip(sides, (b,) if "v" in line else (a, b), (a,) if "v" in line else (b, a),
+                                       names[-1:] if "v" in line else names):
+            p, q = pts[e], pts[(e + 1) % n]
+            ux, uy = _unit_vec(p, q)
+            nx, ny = -uy, ux
+            if nx * (g[0] - end[0]) + ny * (g[1] - end[1]) < 0:
+                nx, ny = -nx, -ny
+            along = (other[0] - end[0]) * ux + (other[1] - end[1]) * uy
+            side = (-1 if along > 0 else 1) if abs(along) > 5 else (1 if math.dist(end, q) >= math.dist(end, p) else -1)
+            _value(img, name, (end[0] + nx * 22 + ux * 18 * side, end[1] + ny * 22 + uy * 18 * side), LINE_COLOR)
+        if i == pick and scale:                                        # độ dài đường đang chọn, giữa đường
+            ux, uy = _unit_vec(a, b)
+            _value(img, trim(to_units(math.dist(a, b), unit, scale)),
+                   ((a[0] + b[0]) / 2 - uy * 24, (a[1] + b[1]) / 2 + ux * 24), SELECT_COLOR)
 
 
 CIRCLE_COLOR = (255, 190, 70)         # đường tròn ngoại / nội tiếp và các bước dựng (xanh da trời, BGR)
@@ -540,7 +585,7 @@ def draw_tool_overlay(img, ctl):
     sel = tool.selected if ctl.tool == "select" else None
     hov = getattr(tool, "hovered", None) if ctl.tool == "erase" else None
     for shape in b.shapes:
-        draw_lines(img, shape, b.scale, b.unit, shape["id"] == sel)
+        draw_lines(img, shape, b.scale, b.unit, shape["id"] == sel, tool.line(shape) if shape["id"] == sel else None)
         if shape["id"] == sel:
             _draw_selected(img, ctl, tool, shape)
             continue
@@ -589,15 +634,26 @@ def _draw_selected(img, ctl, tool, shape):
     tool.avoid = draw_labels(img, shape, b.scale, b.unit, True, editing, angles, ctl.bounds[1], tool.menu_x, lit)
     if circle_box:                            # công thức đặt ngoài đường tròn
         tool.avoid.append(circle_box)
+    li = tool.line(shape)                     # đường phụ đang chọn: cột Tính là công thức của nó
     if not p.is_open:                         # bàn phím số mở thì nằm đúng chỗ cột Tính
-        name = shape_name(shape)              # tên hình làm tiêu đề cột Tính, căn phải theo cột
+        name = shape_name(shape) if li is None else describe(shape, li)    # tiêu đề cột Tính, căn phải theo cột
         w, _ = text_size([name], 22, True)
         _label_chip(img, [name], (tool.menu_x + MENU_W - w - 10, tool.menu_y - 40), 22, bold=True)
+        labels = dict(options(shape, li)) if li is not None else {}
         for k, rect in tool.menu(shape):
+            if li is not None:
+                draw_button(img, rect, labels[k], on=k == tool.line_show)
+                continue
             label = MEASURE_LABELS[k] + (f" {tool.step}/{STEPS}" if k in CIRCLES and k in tool.show else "")
             draw_button(img, rect, label, on=k in tool.show)
+    lf = line_formula(shape, li, tool.line_show, b.scale, b.unit) if li is not None and tool.line_show else None
+    if lf:                                    # đoạn dùng trong công thức sáng màu công thức
+        for a, q in lf[3]:
+            cv2.line(img, ip(a), ip(q), LINE_FORMULA_COLOR, 5, cv2.LINE_AA)
+        tool.avoid.append(draw_formula(img, shape, None, b.scale, b.unit, tool.avoid, tool.menu_x, ctl.bounds[1],
+                                       lf[:3], LINE_FORMULA_COLOR))
     fkey = key or (circle if circle and tool.step >= STEPS else None)
-    if fkey:
+    if fkey and li is None:
         tool.avoid.append(draw_formula(img, shape, fkey, b.scale, b.unit, tool.avoid, tool.menu_x, ctl.bounds[1]))
     draw_rotation_handle(img, shape, tool)
     if tool._dragging and not tool.rotation:
@@ -605,6 +661,7 @@ def _draw_selected(img, ctl, tool, shape):
 
 
 PERIM_COLOR, AREA_COLOR = (0, 165, 255), (80, 220, 80)     # cam: chu vi, xanh lá: diện tích (BGR)
+LINE_FORMULA_COLOR = (0, 215, 255)                         # vàng cam: công thức của đường phụ đang chọn
 KEY_COLOR = {"perimeter": PERIM_COLOR, "area": AREA_COLOR, "circum": (255, 190, 70), "incircle": (255, 190, 70)}
 # S = ½·AB·h, S = AB·BC, S = πr² (bán kính), S = ½·(AB + CD)·h (chỉ số 4: viên đường cao, sau 4 cạnh)
 AREA_EDGES = {"triangle": [0], "rect": [0, 1], "circle": [0], "trap": [0, 2, 4]}
@@ -651,17 +708,19 @@ def draw_height(img, pts, scale=None, unit="cm", color=SELECT_COLOR):
     _value(img, label, (m[0] + ux * reach, m[1] + uy * reach), color if color != SELECT_COLOR else (255, 255, 255))
 
 
-def draw_formula(img, shape, key, scale, unit, avoid=(), right=None, top=0):
+def draw_formula(img, shape, key, scale, unit, avoid=(), right=None, top=0, f=None, color=None):
     """1 dòng công thức ngay dưới hình (dưới cả nhãn cạnh / đỉnh trong avoid), canh giữa theo hình:
     "P = AB + BC + CA = " màu phép tính, "3 + 4 + 5 = " trắng, "12 cm" đậm to. Chưa có tỉ lệ: công thức + lời
-    nhắc. Dưới không đủ chỗ (hình kéo xuống thấp) thì đặt trên hình. Trả về khung dòng (x0, y0, x1, y1)."""
-    expr, sub, res = formula(shape, key, scale, unit)
+    nhắc. Dưới không đủ chỗ (hình kéo xuống thấp) thì đặt trên hình. Trả về khung dòng (x0, y0, x1, y1).
+    f, color: (công thức, thế số, kết quả) và màu cho sẵn (công thức đường phụ) thay cho formula(shape, key)."""
+    expr, sub, res = f or formula(shape, key, scale, unit)
+    color = color or KEY_COLOR[key]
     H, right = img.shape[0], right or img.shape[1]
 
     def parts(size):
         if sub is None:
-            return [(expr, size, KEY_COLOR[key], False), ("  " + NEED_SCALE, size - 6, (200, 200, 200), False)]
-        return [(expr + " = ", size, KEY_COLOR[key], False), (sub + " = ", size, (255, 255, 255), False),
+            return [(expr, size, color, False), ("  " + NEED_SCALE, size - 6, (200, 200, 200), False)]
+        return [(expr + " = ", size, color, False), (sub + " = ", size, (255, 255, 255), False),
                 (res, size + 6, (255, 255, 255), True)]
     for size in range(FORMULA_SIZE, 17, -2):          # thu chữ tới khi vừa bề ngang vùng vẽ
         segs = parts(size)

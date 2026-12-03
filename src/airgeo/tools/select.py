@@ -10,12 +10,18 @@ Kéo hình vào vùng xóa ở góc trên trái (hiện ra khi đang kéo) là x
 Undo trả hình về chỗ cũ. Tay tới gần (cách vùng < TRASH_WARN px) thì vùng to ra và hình tô đỏ để kịp rút tay.
 Hình kéo không ra khỏi vùng vẽ (khung bao kẹp trong 0..W, top..H); tay quay lại thì hình theo tay như lúc cầm. Không để ở góc dưới: đưa tay xuống thì cổ tay ra khỏi khung hình, MediaPipe mất tay.
 
+Áp 2 ngón vào 1 đường phụ (đường cao, đường trung bình...) của hình đang chọn: chọn đường đó, cột Tính thành
+các công thức của đường (geometry/line_formulas.py); áp vào chỗ khác của hình thì về cột Tính của hình. Đầu đường
+phụ có chấm tròn: cầm kéo dọc cạnh (gần chỗ đặc biệt thì hít), kéo vào vùng xóa là xóa đường.
+
 Cả lần kéo / xoay là 1 bước Undo (begin() 1 lần lúc bắt đầu). Rung tay nhỏ hơn ngưỡng chỉ là chọn.
 """
 import math
 
-from airgeo.geometry.extra_lines import drag as drag_line, line_end
-from airgeo.geometry.hit import bbox, contains, distance_to_shape
+from airgeo.geometry.extra_lines import drag as drag_line, handles
+from airgeo.geometry.extra_lines import ends
+from airgeo.geometry.hit import _segment_distance, bbox, contains, distance_to_shape
+from airgeo.geometry.line_formulas import options
 from airgeo.geometry.rotate import SNAP_DEG, center, rotate_points, snap_delta
 
 # độ dài cạnh / bán kính luôn ghi trên cạnh (render.edge_labels) nên cột Tính chỉ còn góc, chu vi, diện tích
@@ -54,13 +60,29 @@ class SelectTool:
         self._dragging = False
         self._snap = None           # bản sao Undo của lần kéo hiện tại
         self._clear_at = None       # điểm chạm vào chỗ trống: nhả tại đây thì bỏ chọn
-        self._line = None           # đang kéo chân đường phụ thứ mấy của hình đang chọn
+        self._line = None           # đang kéo đầu nào của đường phụ thứ mấy: (i, "p" / "q")
+        self.line_sel = None        # đường phụ đang chọn (chỉ số trong shape["lines"]): cột Tính là công thức của nó
+        self.line_show = None       # công thức đường phụ đang hiện dưới hình
+
+    def line(self, shape):
+        """Đường phụ đang chọn của hình (None nếu không có / Undo gỡ mất)."""
+        i = self.line_sel
+        return i if shape is not None and i is not None and i < len(shape.get("lines", [])) else None
 
     def menu(self, shape):
-        """[(số đo, (x0, y0, x1, y1))] – các nút trong cột "Tinh:" cho loại hình này."""
-        return [(k, (self.menu_x, self.menu_y + i * (MENU_H + MENU_GAP),
-                     self.menu_x + MENU_W, self.menu_y + i * (MENU_H + MENU_GAP) + MENU_H))
-                for i, k in enumerate(MEASURES.get(shape["kind"], []))]
+        """[(số đo, (x0, y0, x1, y1))] – các nút trong cột "Tinh:" cho loại hình này, hoặc công thức của đường phụ
+        đang chọn."""
+        i = self.line(shape)
+        keys = [k for k, _ in options(shape, i)] if i is not None else MEASURES.get(shape["kind"], [])
+        return [(k, (self.menu_x, self.menu_y + j * (MENU_H + MENU_GAP),
+                     self.menu_x + MENU_W, self.menu_y + j * (MENU_H + MENU_GAP) + MENU_H))
+                for j, k in enumerate(keys)]
+
+    def _line_at(self, shape, pos):
+        """Đường phụ của hình có nét cách pos không quá hit_radius + 10 px (gần nhất)."""
+        near = [(_segment_distance(pos, *ends(shape, ln)), i) for i, ln in enumerate(shape.get("lines", []))]
+        d, i = min(near, default=(math.inf, None))
+        return i if d <= self.hit_radius + 10 else None
 
     def handle(self, shape):
         """Vị trí tay cầm xoay, trong vùng vẽ, ngoài cột Tính; hình tròn không xoay. Ưu tiên góc trên phải khung bao (thử
@@ -133,15 +155,19 @@ class SelectTool:
                 return
             shape = board.get(self.selected) if self.selected else None
             for i, line in enumerate(shape.get("lines", []) if shape else []):
-                if math.dist(ev.pos, line_end(shape, line)) <= HANDLE_HIT:     # chân đường phụ: kéo dọc cạnh
-                    self._line, self._grab, self._dragging = i, ev.pos, False
-                    return
+                for which, pt in handles(shape, line):             # đầu đường phụ: kéo dọc cạnh
+                    if math.dist(ev.pos, pt) <= HANDLE_HIT:
+                        self._line, self._grab, self._dragging = (i, which), ev.pos, False
+                        self._pick_line(i)
+                        return
             shape, field = self._label_at(board, ev.pos)
             if field:
                 ctl.panel.open(shape, field, board)
                 self._grab = None
                 return
-            shape = board.shape_at(ev.pos, self.hit_radius)
+            cur = board.get(self.selected) if self.selected else None
+            # áp vào đường phụ của hình đang chọn (cả đường ngoài hình: đường cao tam giác tù) là áp vào hình đó
+            shape = cur if cur and self._line_at(cur, ev.pos) is not None else board.shape_at(ev.pos, self.hit_radius)
             self._dragging = False
             if shape is None:
                 # Chỗ trống: chỉ bỏ chọn khi chạm rồi nhả tại chỗ. Lúc di tay tới cột "Tinh:", 2 ngón hay
@@ -151,6 +177,7 @@ class SelectTool:
             if shape["id"] != self.selected:
                 self.show = set()   # số đo chỉ tính khi được yêu cầu, cho từng lần chọn
             self.selected = shape["id"]
+            self._pick_line(self._line_at(shape, ev.pos))     # vẫn kéo được hình khi cầm trúng đường
             self._grab = ev.pos
         elif ev.kind == "move" and self._clear_at is not None:
             if math.dist(ev.pos, self._clear_at) > self.drag_threshold:
@@ -163,16 +190,18 @@ class SelectTool:
                 self._snap = board.begin()
             if self._line is not None:
                 shape = board.get(self.selected)
-                if shape is None or self._line >= len(shape.get("lines", [])):
+                i, which = self._line
+                if shape is None or i >= len(shape.get("lines", [])):
                     self._line, self._grab = None, None     # U gỡ mất đường giữa lúc kéo
                     return
                 self.near_trash = math.dist(ev.pos, self.trash) <= TRASH_R + TRASH_WARN
                 if math.dist(ev.pos, self.trash) <= TRASH_R:
-                    del shape["lines"][self._line]          # bản sao Undo đã lưu lúc bắt đầu kéo
+                    del shape["lines"][i]                   # bản sao Undo đã lưu lúc bắt đầu kéo
+                    self._pick_line(None)
                     self._line, self._grab, self._dragging, self.near_trash = None, None, False, False
                     ctl.notify("Đã xóa đường", ev.t)
                     return
-                shape["lines"][self._line] = drag_line(shape, shape["lines"][self._line], ev.pos)
+                shape["lines"][i] = drag_line(shape, shape["lines"][i], which, ev.pos)
                 return
             if self.rotation:
                 self._rotate(board, ev.pos)
@@ -189,18 +218,27 @@ class SelectTool:
                 board.undo(self._snap)   # hình về chỗ cũ rồi mới xóa: Undo trả hình về đúng chỗ trước khi kéo
                 board.remove(self.selected)
                 self.selected, self.show, self._grab, self._dragging = None, set(), None, False
+                self._pick_line(None)
                 self.near_trash = False
                 ctl.notify("Đã xóa hình", ev.t)
                 return
         elif ev.kind == "up":
             if self._clear_at is not None:
                 self.selected, self.show = None, set()
+                self._pick_line(None)
             self._grab, self._dragging, self._clear_at, self._line = None, False, None, None
             self.rotation, self.near_trash = None, False
 
+    def _pick_line(self, i):
+        if i != self.line_sel:
+            self.line_sel, self.line_show = i, None
+
     def _toggle(self, measure, ctl):
-        """Bật / tắt số đo. Đường tròn đang hiện thì bấm lại là sang bước dựng sau, hết bước thì tắt. Bật Ngoại tiếp
+        """Bật / tắt số đo (đường phụ đang chọn: công thức của đường, mỗi lúc 1). Đường tròn đang hiện thì bấm lại là sang bước dựng sau, hết bước thì tắt. Bật Ngoại tiếp
         mà đường tròn ra ngoài vùng đặt hình (tam giác tù) thì thu hình lại cho vừa – tỉ lệ đổi theo, số đo giữ."""
+        if self.line_sel is not None:
+            self.line_show = None if self.line_show == measure else measure
+            return
         if measure in CIRCLES and measure in self.show:
             self.step += 1
             if self.step > STEPS:
@@ -241,3 +279,4 @@ class SelectTool:
     def end(self, ctl):
         self.selected, self._grab, self._dragging, self._clear_at, self._line = None, None, False, None, None
         self.show, self.rotation, self.near_trash = set(), None, False
+        self._pick_line(None)

@@ -142,7 +142,7 @@ def test_other_lines_stay_where_drawn_and_strokes_away_from_a_vertex_are_not_lin
     s = _tri()
     a = from_stroke(s, _line((400, 200), (640, 498)))
     assert a["snap"] is None and line_end(s, a) == pytest.approx((640, 500), abs=3)
-    assert from_stroke(s, _line((450, 300), (640, 498))) is None       # không bắt đầu ở đỉnh
+    assert from_stroke(s, _line((470, 380), (640, 498))) is None       # không bắt đầu ở đỉnh hay cạnh
     assert from_stroke(s, _line((400, 200), (640, 300))) is None       # không tới cạnh đối diện
 
 
@@ -294,3 +294,183 @@ def test_drawing_a_second_bisector_reports_its_own_letter(stroke):
     fx = 300 + 400 * ca / (ca + cb)
     stroke(c, [p[:2] for p in _line((400, 200), (fx + 4, 497))])
     assert c.message == "Phân giác CD"
+
+
+# ---- Đoạn thẳng nối 2 cạnh (đầu mút không phải đỉnh) ----
+# TRI: A(300,500) B(700,500) C(400,200); cạnh 0 = AB, 1 = BC (B->C), 2 = CA (C->A)
+
+
+def _seg(s, p, q):
+    from airgeo.geometry.extra_lines import from_stroke
+    return from_stroke(s, _line(p, q))
+
+
+def test_segment_between_two_midpoints_is_the_midline():
+    from airgeo.geometry.extra_lines import describe, ends, kind
+    s = _tri()
+    line = _seg(s, (354, 352), (546, 347))                            # gần trung điểm CA (350,350) và BC (550,350)
+    s["lines"] = [line]
+    assert kind(s, line) == "midline" and describe(s, 0) == "Đường trung bình MN"
+    p, q = ends(s, line)
+    assert {tuple(map(round, p)), tuple(map(round, q))} == {(350, 350), (550, 350)}
+
+
+def test_segment_close_to_parallel_with_the_third_side_snaps_parallel():
+    from airgeo.geometry.extra_lines import describe, ends, kind
+    s = _tri()
+    line = _seg(s, (370, 290), (488, 295))                            # CA -> BC, lệch ~2.4° so với AB
+    s["lines"] = [line]
+    p, q = ends(s, line)
+    assert kind(s, line) == "parallel" and p[1] == pytest.approx(q[1])
+    assert q == pytest.approx((p[1] + 200, p[1]))                     # q nằm trên BC (x - y = 200)
+    assert describe(s, 0) == "Đoạn song song MN"
+
+
+def test_segment_close_to_perpendicular_snaps_perpendicular_and_others_stay_plain():
+    from airgeo.geometry.extra_lines import ends, kind
+    s = _tri()
+    line = _seg(s, (452, 498), (447, 253))                            # AB -> BC, gần vuông góc AB
+    p, q = ends(s, line)
+    assert kind(s, line) == "perp" and p[0] == pytest.approx(q[0]) and q[0] - q[1] == pytest.approx(200)
+    plain = _seg(s, (360, 500), (576, 376))                           # AB -> BC, không gần hướng đặc biệt
+    assert kind(s, plain) is None
+    p, q = ends(s, plain)
+    assert p == pytest.approx((360, 500), abs=3) and q == pytest.approx((576, 376), abs=3)
+    assert _seg(s, (360, 500), (420, 450)) is None                    # đầu kia không ở cạnh nào
+
+
+def test_a_point_shared_by_two_lines_keeps_one_name():
+    from airgeo.geometry.extra_lines import point_names
+    s = dict(TRI, lines=[{"v": 2, "e": 0, "t": 0.5, "snap": "median"},
+                         {"p": [0, 0.5], "q": [2, 0.5], "snap": None}])
+    assert point_names(s) == [("C", "M"), ("M", "N")]
+
+
+def test_parallel_segment_stays_parallel_when_numbers_are_entered():
+    from airgeo.geometry.construct import build
+    from airgeo.geometry.extra_lines import ends
+    s = _tri()
+    s["lines"] = [_seg(s, (370, 290), (488, 295))]
+    new = build(s, {"AB": 500.0, "BC": 400.0, "CA": 300.0})
+    (p, q), (a, b) = ends(new, new["lines"][0]), new["pts"][:2]
+    assert (q[0] - p[0]) * (b[1] - a[1]) - (q[1] - p[1]) * (b[0] - a[0]) == pytest.approx(0, abs=1e-6)
+
+
+def test_dragging_a_segment_end_snaps_to_the_midpoint_and_to_parallel():
+    from airgeo.geometry.extra_lines import drag, ends, kind
+    s = dict(TRI, lines=[{"p": [2, 0.3], "q": [1, 0.4], "snap": None}])
+    line = drag(s, s["lines"][0], "q", (494, 292))                    # gần chỗ song song AB (490, 290)
+    assert kind(s, line) == "parallel"
+    p, q = ends(s, line)
+    assert q == pytest.approx((490, 290))
+    line = drag(s, line, "p", (356, 343))                             # gần trung điểm CA (350, 350)
+    assert ends(s, line)[0] == pytest.approx((350, 350))
+    line = drag(s, line, "q", (548, 352))                             # rồi trung điểm BC: đường trung bình
+    assert kind(s, line) == "midline"
+
+
+def test_drawing_a_midline_on_the_board_names_it(stroke):
+    c = Controller(Config(), 1280, 720)
+    c.board.shapes.append(_tri())
+    stroke(c, [p[:2] for p in _line((354, 352), (546, 347))])
+    assert c.message == "Đường trung bình MN" and len(c.board.shapes[0]["lines"]) == 1
+
+
+# ---- Công thức theo từng đường phụ ----
+# TRI_345: A(300,500) B(600,500) C(600,100), AB 3, BC 4, CA 5, vuông tại B; cạnh 2 = CA (C -> A)
+
+
+def _lf(lines, i, key, scale=100.0):
+    from airgeo.geometry.line_formulas import line_formula
+    return line_formula(dict(TRI_345, lines=lines), i, key, scale, "cm")[:3]
+
+
+def test_altitude_to_the_hypotenuse_offers_the_right_triangle_formulas():
+    from airgeo.geometry.line_formulas import options
+    alt = [{"v": 1, "e": 2, "t": 0, "snap": "height"}]
+    assert [k for k, _ in options(dict(TRI_345, lines=alt), 0)] == ["h_area", "h_py1", "h_py2", "h_sq", "h_leg",
+                                                                      "h_prod"]
+    assert _lf(alt, 0, "h_area") == ("S = ½ · CA · BH", "½ · 5 · 2.4", "6 cm²")
+    assert _lf(alt, 0, "h_py1") == ("BH = √(BC² − CH²)", "√(4² − 3.2²)", "2.4 cm")
+    assert _lf(alt, 0, "h_sq") == ("BH = √(CH · HA)", "√(3.2 · 1.8)", "2.4 cm")
+    assert _lf(alt, 0, "h_leg") == ("BC = √(CH · CA)", "√(3.2 · 5)", "4 cm")
+    assert _lf(alt, 0, "h_prod") == ("BH = BC · AB / CA", "4 · 3 / 5", "2.4 cm")
+    assert _lf(alt, 0, "h_area", None) == ("S = ½ · CA · BH", None, None)
+
+
+def test_altitude_in_a_triangle_without_a_right_angle_has_only_area_and_pythagoras():
+    from airgeo.geometry.line_formulas import options
+    s = dict(TRI, lines=[{"v": 2, "e": 0, "t": 0, "snap": "height"}])
+    assert [k for k, _ in options(s, 0)] == ["h_area", "h_py1", "h_py2"]
+
+
+def test_median_and_bisector_formulas():
+    med = [{"v": 1, "e": 2, "t": 0.5, "snap": "median"}]
+    assert _lf(med, 0, "m_len") == ("BM = √((2BC² + 2AB² − CA²) / 4)", "√((2 · 4² + 2 · 3² − 5²) / 4)", "2.5 cm")
+    assert _lf(med, 0, "m_half") == ("BM = CA / 2", "5 / 2", "2.5 cm")
+    bis = [{"v": 1, "e": 2, "t": 0, "snap": "bisector"}]
+    assert _lf(bis, 0, "b_ratio") == ("CK / KA = BC / AB", "4 / 3", "1.33")
+    assert _lf(bis, 0, "b_p") == ("CK = CA · BC / (BC + AB)", "5 · 4 / (4 + 3)", "2.86 cm")
+
+
+def test_midline_and_thales_formulas():
+    from airgeo.geometry.line_formulas import line_formula
+    mid = [{"p": [0, 0.5], "q": [2, 0.5], "snap": None}]
+    assert _lf(mid, 0, "mid") == ("MN = ½ · BC", "½ · 4", "2 cm")
+    par = [{"p": [0, 2 / 3], "q": [2, 0.5], "snap": "parallel", "k": 1, "a": "p"}]   # MN // BC, AM = 2
+    assert _lf(par, 0, "thales") == ("AM / AB = AN / AC", "2 / 3 = 3.33 / 5", "0.667")
+    assert _lf(par, 0, "thales_len") == ("MN = BC · AM / AB", "4 · 2 / 3", "2.67 cm")
+    lit = line_formula(dict(TRI_345, lines=par), 0, "thales_len", 100.0, "cm")[3]
+    assert len(lit) == 3 and all(len(seg) == 2 for seg in lit)
+
+
+# ---- Chọn 1 đường phụ: cột Tính thành các công thức của đường đó ----
+ALT_C = {"v": 2, "e": 0, "t": 0, "snap": "height"}                    # CH, H(400, 500)
+
+
+def test_pressing_a_line_selects_it_and_the_column_lists_its_formulas(press):
+    c, sel = _selected(dict(TRI, lines=[ALT_C]))
+    press(c, (404, 350))                                              # giữa đường cao CH
+    assert sel.line_sel == 0 and [k for k, _ in sel.menu(c.board.get(1))] == ["h_area", "h_py1", "h_py2"]
+    _press_menu(c, sel, "h_area", press)
+    assert sel.line_show == "h_area"
+    _press_menu(c, sel, "h_area", press)
+    assert sel.line_show is None
+    press(c, (560, 450))                                              # trong hình, xa đường: bỏ chọn đường
+    assert sel.line_sel is None and sel.selected == 1
+    assert [k for k, _ in sel.menu(c.board.get(1))] == ["angles", "perimeter", "area", "circum", "incircle"]
+
+
+def test_dragging_a_segment_end_with_the_hand_moves_only_that_end(press):
+    from airgeo.geometry.extra_lines import ends
+    from airgeo.interaction.pointer import PointerEvent
+    c, sel = _selected(dict(TRI, lines=[{"p": [2, 0.3], "q": [1, 0.4], "snap": None}]))
+    c.dispatch(PointerEvent("down", (370, 290), 0.0))                 # đầu p trên CA
+    c.dispatch(PointerEvent("move", (360, 320), 0.1))
+    c.dispatch(PointerEvent("move", (353, 347), 0.2))                 # gần trung điểm CA: hít
+    c.dispatch(PointerEvent("up", (353, 347), 0.3))
+    s = c.board.get(1)
+    p, q = ends(s, s["lines"][0])
+    assert p == pytest.approx((350, 350)) and q == pytest.approx((580, 380)) and sel.line_sel == 0
+
+
+def test_selected_line_shows_its_name_buttons_and_formula(monkeypatch):
+    import airgeo.ui.render as render
+    calls, real = [], render.put_text
+    monkeypatch.setattr(render, "put_text", lambda img, lines, *a, **kw: (calls.append(" ".join(lines)),
+                                                                          real(img, lines, *a, **kw))[1])
+    buttons, real_b = [], render.draw_button
+    monkeypatch.setattr(render, "draw_button", lambda img, rect, label, *a, **kw: (buttons.append(label),
+                                                                                  real_b(img, rect, label, *a, **kw)))
+    c, sel = _selected(dict(TRI, lines=[ALT_C]))
+    sel.line_sel, sel.line_show = 0, "h_area"
+    _frame(c)
+    assert "Đường cao CH" in calls and "Diện tích" in buttons and "S = ½ · AB · CH = " in calls
+
+
+def test_segments_are_drawn_with_their_marks():
+    c, _ = _selected(dict(TRI, lines=[{"p": [2, 0.3], "q": [1, 0.5], "snap": "parallel", "k": 0, "a": "p"},
+                                      {"p": [0, 0.5], "q": [2, 0.5], "snap": None}]))
+    f = _frame(c)
+    assert f[288:293, 420:440].any()                                  # MN // AB ở y = 290
+    assert f[420:430, 420:430].any()                                  # đường trung bình từ (500,500) tới (350,350)
