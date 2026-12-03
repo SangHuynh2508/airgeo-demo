@@ -9,6 +9,7 @@ import cv2
 import numpy as np
 
 from airgeo.geometry.construct import edges, trap_height
+from airgeo.geometry.extra_lines import FEET, line_end
 from airgeo.geometry.formulas import formula, triangle_height
 from airgeo.geometry.hit import bbox, contains, distance_to_shape
 from airgeo.geometry.measure import POLYGONS, centroid, measure
@@ -403,6 +404,64 @@ def draw_trash(img, near=False):
         cv2.line(img, q(dx, -4), q(dx, 16), edge, 2, cv2.LINE_AA)
 
 
+LINE_COLOR = (255, 140, 230)          # đường phụ học sinh vẽ thêm (tím hồng, BGR) – khác màu hình, góc, công thức
+TICK = 7                              # nửa chiều dài vạch ký hiệu 2 đoạn bằng nhau (trung tuyến)
+
+
+def _unit_vec(p, q):
+    d = math.dist(p, q) or 1.0
+    return (q[0] - p[0]) / d, (q[1] - p[1]) / d
+
+
+def _tick(img, a, b, color):
+    """Vạch nhỏ vuông góc ở giữa đoạn ab (ký hiệu đoạn bằng nhau)."""
+    ux, uy = _unit_vec(a, b)
+    m = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+    cv2.line(img, ip((m[0] - uy * TICK, m[1] + ux * TICK)), ip((m[0] + uy * TICK, m[1] - ux * TICK)), color, 2,
+             cv2.LINE_AA)
+
+
+def _arc(img, v, p, q, r, color):
+    """Cung tròn bán kính r tại v, từ hướng v->p tới v->q (đi đường ngắn)."""
+    a1 = math.degrees(math.atan2(p[1] - v[1], p[0] - v[0]))
+    a2 = math.degrees(math.atan2(q[1] - v[1], q[0] - v[0]))
+    if (a2 - a1) % 360 > 180:
+        a1, a2 = a2, a1
+    cv2.ellipse(img, ip(v), (r, r), 0, a1, a1 + (a2 - a1) % 360, color, 2, cv2.LINE_AA)
+
+
+def draw_lines(img, shape, scale=None, unit="cm", selected=False):
+    """Đường phụ vẽ thêm trên hình (geometry/extra_lines.py), ký hiệu như SGK: đường cao có ô vuông ở chân H,
+    trung tuyến có 2 vạch bằng nhau ở chân M, phân giác có 2 cung bằng nhau ở đỉnh (chân K). Chân ngoài cạnh (đường
+    cao tam giác tù): kéo dài cạnh bằng nét đứt. Hình đang chọn: chân có chấm tròn để cầm kéo dọc cạnh."""
+    pts = shape.get("pts", [])
+    for line in shape.get("lines", []):
+        v, e = pts[line["v"]], line["e"]
+        p, q = pts[e], pts[(e + 1) % len(pts)]
+        end = line_end(shape, line)
+        if math.dist(p, end) + math.dist(end, q) > math.dist(p, q) + 1:
+            dashed_line(img, min((p, q), key=lambda x: math.dist(x, end)), end, LINE_COLOR)
+        cv2.line(img, ip(v), ip(end), LINE_COLOR, 3, cv2.LINE_AA)
+        snap = line["snap"]
+        if snap == "height":
+            foot_mark(img, v, end, p, q, LINE_COLOR)
+        elif snap == "median":
+            _tick(img, p, end, LINE_COLOR)
+            _tick(img, end, q, LINE_COLOR)
+        elif snap == "bisector":
+            _arc(img, v, p, end, ANGLE_R + 14, LINE_COLOR)
+            _arc(img, v, end, q, ANGLE_R + 14, LINE_COLOR)
+        if selected:
+            cv2.circle(img, ip(end), 8, LINE_COLOR, -1, cv2.LINE_AA)
+        # tên chân: phía trong hình (phía đỉnh), lệch dọc cạnh khỏi đường – phía ngoài là chỗ số đo cạnh
+        ux, uy = _unit_vec(p, q)
+        nx, ny = -uy, ux
+        if nx * (v[0] - end[0]) + ny * (v[1] - end[1]) < 0:
+            nx, ny = -nx, -ny
+        side = 1 if math.dist(end, q) >= math.dist(end, p) else -1       # phía còn nhiều cạnh
+        _value(img, FEET[snap], (end[0] + nx * 22 + ux * 18 * side, end[1] + ny * 22 + uy * 18 * side), LINE_COLOR)
+
+
 def draw_tool_overlay(img, ctl):
     """Nhãn mọi hình trên bảng (chữ đỉnh, số trên cạnh – không cần chọn mới thấy); hình đang chọn (công cụ Chọn) có
     thêm viền, góc, cột Tính, công thức; hình dưới con trỏ sắp bị xóa (công cụ Xóa) viền đỏ."""
@@ -416,6 +475,7 @@ def draw_tool_overlay(img, ctl):
     sel = tool.selected if ctl.tool == "select" else None
     hov = getattr(tool, "hovered", None) if ctl.tool == "erase" else None
     for shape in b.shapes:
+        draw_lines(img, shape, b.scale, b.unit, shape["id"] == sel)
         if shape["id"] == sel:
             _draw_selected(img, ctl, tool, shape)
             continue

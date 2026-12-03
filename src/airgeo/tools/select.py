@@ -14,6 +14,7 @@ Cả lần kéo / xoay là 1 bước Undo (begin() 1 lần lúc bắt đầu). R
 """
 import math
 
+from airgeo.geometry.extra_lines import drag as drag_line, line_end
 from airgeo.geometry.hit import bbox, contains, distance_to_shape
 from airgeo.geometry.rotate import SNAP_DEG, center, rotate_points, snap_delta
 
@@ -49,6 +50,7 @@ class SelectTool:
         self._dragging = False
         self._snap = None           # bản sao Undo của lần kéo hiện tại
         self._clear_at = None       # điểm chạm vào chỗ trống: nhả tại đây thì bỏ chọn
+        self._line = None           # đang kéo chân đường phụ thứ mấy của hình đang chọn
 
     def menu(self, shape):
         """[(số đo, (x0, y0, x1, y1))] – các nút trong cột "Tinh:" cho loại hình này."""
@@ -126,6 +128,11 @@ class SelectTool:
                                  "pts0": list(shape["pts"]), "kind": shape["kind"], "applied": 0.0}
                 self._grab, self._dragging = ev.pos, False
                 return
+            shape = board.get(self.selected) if self.selected else None
+            for i, line in enumerate(shape.get("lines", []) if shape else []):
+                if math.dist(ev.pos, line_end(shape, line)) <= HANDLE_HIT:     # chân đường phụ: kéo dọc cạnh
+                    self._line, self._grab, self._dragging = i, ev.pos, False
+                    return
             shape, field = self._label_at(board, ev.pos)
             if field:
                 ctl.panel.open(shape, field, board)
@@ -151,6 +158,19 @@ class SelectTool:
                     return
                 self._dragging, self._last = True, self._grab
                 self._snap = board.begin()
+            if self._line is not None:
+                shape = board.get(self.selected)
+                if shape is None or self._line >= len(shape.get("lines", [])):
+                    self._line, self._grab = None, None     # U gỡ mất đường giữa lúc kéo
+                    return
+                self.near_trash = math.dist(ev.pos, self.trash) <= TRASH_R + TRASH_WARN
+                if math.dist(ev.pos, self.trash) <= TRASH_R:
+                    del shape["lines"][self._line]          # bản sao Undo đã lưu lúc bắt đầu kéo
+                    self._line, self._grab, self._dragging, self.near_trash = None, None, False, False
+                    ctl.notify("Đã xóa đường", ev.t)
+                    return
+                shape["lines"][self._line] = drag_line(shape, shape["lines"][self._line], ev.pos)
+                return
             if self.rotation:
                 self._rotate(board, ev.pos)
                 self._last = ev.pos
@@ -172,7 +192,7 @@ class SelectTool:
         elif ev.kind == "up":
             if self._clear_at is not None:
                 self.selected, self.show = None, set()
-            self._grab, self._dragging, self._clear_at = None, False, None
+            self._grab, self._dragging, self._clear_at, self._line = None, False, None, None
             self.rotation, self.near_trash = None, False
 
     def _clamp(self, shape, dx, dy):
@@ -193,5 +213,5 @@ class SelectTool:
         r["applied"], r["pos"] = target, pos
 
     def end(self, ctl):
-        self.selected, self._grab, self._dragging, self._clear_at = None, None, False, None
+        self.selected, self._grab, self._dragging, self._clear_at, self._line = None, None, False, None, None
         self.show, self.rotation, self.near_trash = set(), None, False

@@ -77,6 +77,13 @@ class Board:
         self.shapes, self.scale = [shape], None
         return shape
 
+    def add_line(self, sid, line):
+        """Thêm đường phụ (geometry/extra_lines.py) vào hình, 1 bước Undo."""
+        s = self.get(sid)
+        if s is not None:
+            self.begin()
+            s.setdefault("lines", []).append(line)
+
     def fit(self, sid, box):
         """Phóng / thu hình cho vừa box và ra giữa; tỉ lệ nhân theo nên số đo (cm) giữ nguyên. Không tự lưu Undo
         (đi cùng bước vẽ / sửa số đo)."""

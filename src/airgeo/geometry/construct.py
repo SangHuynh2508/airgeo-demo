@@ -127,4 +127,6 @@ def build(shape, lengths, fmt=lambda px: f"{px:.0f}px"):
         pts = [(x - lx + ox, y - ly + oy) for x, y in local]
         new = {"kind": kind, "pts": pts}
     new["id"] = shape["id"]
+    if shape.get("lines"):                        # đường phụ theo đỉnh / cạnh nên giữ nguyên (đã hít thì tự tính lại)
+        new["lines"] = [dict(a) for a in shape["lines"]]
     return new
