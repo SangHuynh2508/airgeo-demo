@@ -17,6 +17,17 @@ def field_names(kind):
     return FIELDS.get(kind, [])
 
 
+def known(shape):
+    """Các ô số đo người dùng đã tự nhập (shape["given"]). Chỉ những số này mới hiện; số suy từ nét vẽ tay thì không
+    (tránh bị hỏi số ở đâu ra). Hình không có khóa "given" (hình cũ, test): coi như đã nhập đủ."""
+    return set(shape["given"]) if "given" in shape else set(field_names(shape["kind"]))
+
+
+def complete(shape):
+    """Đã nhập đủ mọi ô: hình xác định hẳn, mới tính góc, chu vi, diện tích, đường phụ..."""
+    return set(field_names(shape["kind"])) <= known(shape)
+
+
 def current_lengths(shape):
     """Độ dài hiện tại (px) của từng ô. Cạnh thứ i nối đỉnh i với đỉnh i+1."""
     if shape["kind"] == "circle":

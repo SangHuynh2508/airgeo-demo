@@ -3,6 +3,7 @@ hệ thức lượng trong tam giác vuông; trung tuyến -> độ dài; phân 
 đoạn song song -> Ta-lét. Thế số bằng chính số làm tròn như hiện trên bảng, kết quả tính từ các số đó."""
 import math
 
+from airgeo.geometry.construct import complete
 from airgeo.geometry.extra_lines import _par_edges, ends, kind, point_names
 from airgeo.geometry.units import to_units, trim
 
@@ -108,12 +109,13 @@ def options(shape, i):
 
 
 def line_formula(shape, i, key, scale, unit):
-    """(công thức, thế số, kết quả, các đoạn sáng [(điểm, điểm)]); chưa có tỉ lệ: (công thức, None, None, đoạn sáng).
+    """(công thức, thế số, kết quả, các đoạn sáng [(điểm, điểm)]); chưa có tỉ lệ / chưa nhập đủ số đo: (công thức,
+    None, None, đoạn sáng).
     None nếu đường không có công thức đó."""
     for k, _, expr, calc, lit in _items(shape, i):
         if k != key:
             continue
-        if scale is None:
+        if scale is None or not complete(shape):
             return expr, None, None, lit
         sub, val, power = calc(lambda px: float(trim(to_units(px, unit, scale))))
         return expr, sub, trim(round(val, 9)) + ("" if power == 0 else f" {unit}" + ("²" if power == 2 else "")), lit

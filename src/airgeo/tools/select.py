@@ -57,6 +57,7 @@ class SelectTool:
         self.selected = None        # id hình đang chọn
         self.show = set()           # số đo đang hiện của hình đang chọn
         self.step = 1               # bước dựng đường tròn ngoại / nội tiếp đang hiện (1..STEPS)
+        self._shrunk = False        # đã thu hình cho vừa đường tròn ngoại tiếp: tắt thì trả cỡ cũ
         self._grab = None           # điểm bắt đầu chụm trên hình (None = lần chụm này không kéo gì)
         self._last = None
         self._dragging = False
@@ -235,7 +236,9 @@ class SelectTool:
                 return
         elif ev.kind == "up":
             if self._clear_at is not None:
-                self.selected, self.show = None, set()
+                self.show = set()
+                self._regrow(ctl)
+                self.selected = None
                 self._pick_line(None)
             self._grab, self._dragging, self._clear_at, self._line = None, False, None, None
             self.rotation, self.near_trash = None, False
@@ -254,6 +257,7 @@ class SelectTool:
             self.step += 1
             if self.step > STEPS:
                 self.show = self.show - {measure}
+            self._regrow(ctl)
             return
         on = measure not in self.show
         self.show = self.show ^ {measure}
@@ -269,6 +273,14 @@ class SelectTool:
                 (ox, oy), r = c
                 if not (box[0] <= ox - r and ox + r <= box[2] and box[1] <= oy - r and oy + r <= box[3]):
                     ctl.board.fit(self.selected, box, (ox - r, oy - r, ox + r, oy + r))
+                    self._shrunk = True
+        self._regrow(ctl)
+
+    def _regrow(self, ctl):
+        """Hết hiện đường tròn ngoại tiếp mà hình đã bị thu cho vừa nó: phóng hình to lại như lúc vẽ (số đo giữ)."""
+        if self._shrunk and "circum" not in self.show:
+            self._shrunk = False
+            ctl.board.fit(self.selected, ctl.fit_box)
 
     def _clamp(self, shape, dx, dy):
         """Dời (dx, dy) sao cho khung bao hình vẫn trong vùng vẽ; hình đã lỡ ra ngoài thì chỉ không cho ra thêm."""
@@ -288,6 +300,8 @@ class SelectTool:
         r["applied"], r["pos"] = target, pos
 
     def end(self, ctl):
+        self.show = set()
+        self._regrow(ctl)
         self.selected, self._grab, self._dragging, self._clear_at, self._line = None, None, False, None, None
         self.show, self.rotation, self.near_trash = set(), None, False
         self._pick_line(None)

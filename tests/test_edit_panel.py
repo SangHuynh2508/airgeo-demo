@@ -89,8 +89,8 @@ def test_errors_keep_panel_open():
     board, p, ctl = _setup(scale=50.0)
     p.focus_field("BC")
     _press(p, ctl, "<-")
-    p.submit(board, BOX)
-    assert p.error == "Chưa nhập BC"
+    assert p.submit(board, BOX)                     # xóa trống 1 ô: được, ô đó thành chưa nhập (không hiện số)
+    assert board.shapes[0]["given"] == ["AB", "CA"]
 
 
 def test_scale_from_first_entered_field_keeps_ratio_of_blank_ones():
@@ -123,9 +123,6 @@ def test_errors_use_readable_field_names():
     board.scale = 50.0
     p = EditPanel(Config(), 1280, 720)
     p.open(board.shapes[0], "dai", board)
-    p.values["dai"] = ""
-    p.submit(board, BOX)
-    assert p.error == "Chưa nhập dài"
     p.values["dai"] = "0"
     p.submit(board, BOX)
     assert p.error == "Số đo dài không hợp lệ"

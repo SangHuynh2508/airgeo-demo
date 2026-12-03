@@ -4,12 +4,13 @@
 Số đang gõ hiện ngay trên cạnh. Áp vào số trên cạnh khác thì chuyển sang nhập cạnh đó. Bàn phím máy tính cũng
 gõ được: số, dấu chấm, Backspace, Enter = OK, Tab = ô kế, Esc = Hủy.
 
-Bảng có đủ các ô của hình (tam giác AB BC CA, chữ nhật dai rong, tròn r) để dựng hình 1 lần. Chưa có tỉ lệ: ô đầu
-tiên có số làm chuẩn, ô trống giữ tỉ lệ cạnh như đang vẽ. Dựng xong hình được phóng to ra giữa vùng vẽ
+Bảng có đủ các ô của hình (tam giác AB BC CA, chữ nhật dai rong, tròn r) để dựng hình 1 lần. Ô trống giữ tỉ lệ
+cạnh như đang vẽ (chưa có tỉ lệ: ô đầu tiên có số làm chuẩn) nhưng không hiện số – chỉ ô đã nhập mới có số
+(shape["given"]); bảng mở lại chỉ điền sẵn các ô đó. Dựng xong hình được phóng to ra giữa vùng vẽ
 (construct.fit) – tỉ lệ px/cm nhân theo nên số đo giữ đúng số đã nhập.
 (Viết số trên không – gesture/digits.py – để dành cho việc "viết số ngay tại cạnh" sau này.)
 """
-from airgeo.geometry.construct import FIELD_LABELS, build, current_lengths, field_names, fit
+from airgeo.geometry.construct import FIELD_LABELS, build, current_lengths, field_names, fit, known
 from airgeo.geometry.units import fmt_length, to_px, to_units, trim
 
 MAX_LEN = 8
@@ -47,8 +48,8 @@ class EditPanel:
     def open(self, shape, field, board):
         self.shape_id, self.kind = shape["id"], shape["kind"]
         self.fields = field_names(self.kind)
-        cur = current_lengths(shape)
-        self.values = {f: "" if board.scale is None else trim(to_units(cur[f], board.unit, board.scale))
+        cur, given = current_lengths(shape), known(shape)
+        self.values = {f: trim(to_units(cur[f], board.unit, board.scale)) if board.scale and f in given else ""
                        for f in self.fields}
         self.focus_field(field)
         self.error, self.is_open = "", True
@@ -90,10 +91,7 @@ class EditPanel:
         for f in self.fields:
             s = self.values[f]
             if s == "":
-                if scale is not None:
-                    self.error = f"Chưa nhập {FIELD_LABELS.get(f, f)}"
-                    return False
-                continue                # chưa có tỉ lệ: ô trống giữ tỉ lệ cạnh hiện tại
+                continue                # ô trống giữ tỉ lệ cạnh hiện tại, không hiện số
             try:
                 v = float(s)
             except ValueError:
@@ -115,6 +113,7 @@ class EditPanel:
         except ValueError as e:
             self.error = str(e)
             return False
+        new["given"] = sorted(entered)
         new, k = fit(new, box)
         board.apply_edit(self.shape_id, new, scale * k)
         self.close()

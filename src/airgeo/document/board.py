@@ -73,6 +73,7 @@ class Board:
             return shape
         self.begin()
         shape["id"] = self._next_id
+        shape["given"] = []             # chưa nhập số đo nào
         self._next_id += 1
         self.shapes, self.scale = [shape], None
         return shape

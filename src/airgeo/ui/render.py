@@ -8,7 +8,7 @@ import math
 import cv2
 import numpy as np
 
-from airgeo.geometry.construct import edges, trap_height
+from airgeo.geometry.construct import complete, edges, known, trap_height
 from airgeo.geometry.extra_lines import describe, ends, handles, kind, point_names
 from airgeo.geometry.formulas import formula, triangle_height
 from airgeo.geometry.hit import bbox, contains, distance_to_shape
@@ -105,8 +105,9 @@ def _outward(a, b, g):
 
 def edge_labels(s, scale, unit, selected=False, editing=None, frame=None):
     """Số ghi thẳng trên từng cạnh: [(ô, chữ, tâm, (nửa rộng, nửa cao))] theo thứ tự cạnh – nhìn là biết số của cạnh
-    nào (A —3— B), không ghi "AB =". Có tỉ lệ: chỉ số (đơn vị ở viên công cụ góc dưới trái); chưa có: "?" trên hình
-    đang chọn (chỗ bấm để nhập), hình khác không ghi. editing = (ô đang nhập, {ô: chữ đã gõ}): ô đang nhập hiện "7_",
+    nào (A —3— B), không ghi "AB =". Ô đã nhập: chỉ số (đơn vị ở viên công cụ góc dưới trái); chưa nhập: "?" trên hình
+    đang chọn (chỗ bấm để nhập), hình khác không ghi – không hiện số suy ra từ nét vẽ tay. Cạnh bên hình thang (không
+    phải ô nhập) có số khi đã nhập đủ. editing = (ô đang nhập, {ô: chữ đã gõ}): ô đang nhập hiện "7_",
     ô khác hiện số đã gõ (chưa OK). frame = (W, H): viên không ra ngoài khung (chọn và bấm dùng cùng khung).
     Tâm viên: giữa cạnh, đẩy ra ngoài vừa đủ để cả viên cách nét LABEL_GAP; công cụ Chọn bấm theo đúng khung này."""
     if s["kind"] == "circle":
@@ -118,11 +119,11 @@ def edge_labels(s, scale, unit, selected=False, editing=None, frame=None):
         if s["kind"] == "trap" and selected:            # đường cao hình thang là 1 ô nhập: "h = 4" bấm sửa được
             top, foot, hpx = trap_height(s["pts"])
             items.append(("h", hpx, "h"))
-    out = []
+    out, given = [], known(s)
     for f, length, ab in items:
         if editing and f in editing[1]:
             t = editing[1][f] + "_" if f == editing[0] else editing[1][f] or "?"
-        elif scale is not None:
+        elif scale is not None and (f in given if f else complete(s)):
             t = trim(to_units(length, unit, scale))
         elif selected and f:
             t = "?"
@@ -300,7 +301,7 @@ def draw_labels(img, s, scale, unit, selected=False, editing=None, angles=False,
         _value(img, t, c, color)
         rects.append((c[0] - hw, c[1] - hh, c[0] + hw, c[1] + hh))
     rects += vertex_labels(img, s, top, right)
-    if angles:
+    if angles and (complete(s) or s["kind"] == "rect"):      # góc chữ nhật luôn 90°, hình khác phải nhập đủ
         rects += [r for _, r, _ in angle_values(img, s, rects, top, right)]
     return rects
 
@@ -585,7 +586,8 @@ def draw_tool_overlay(img, ctl):
     sel = tool.selected if ctl.tool == "select" else None
     hov = getattr(tool, "hovered", None) if ctl.tool == "erase" else None
     for shape in b.shapes:
-        draw_lines(img, shape, b.scale, b.unit, shape["id"] == sel, tool.line(shape) if shape["id"] == sel else None)
+        draw_lines(img, shape, b.scale if complete(shape) else None, b.unit, shape["id"] == sel,
+                   tool.line(shape) if shape["id"] == sel else None)
         if shape["id"] == sel:
             _draw_selected(img, ctl, tool, shape)
             continue
@@ -616,7 +618,7 @@ def _draw_selected(img, ctl, tool, shape):
     circle = next((k for k in CIRCLES if k in tool.show), None) if shape["kind"] == "triangle" else None
     circle_box = draw_circle_steps(img, shape, circle, tool.step) if circle else None
     if shape["kind"] == "triangle" and key == "area":
-        draw_height(img, shape["pts"], b.scale, b.unit, AREA_COLOR)
+        draw_height(img, shape["pts"], b.scale if complete(shape) else None, b.unit, AREA_COLOR)
     if shape["kind"] == "trap":               # đường cao hình thang luôn hiện khi chọn (h là ô nhập)
         top, foot, _ = trap_height(shape["pts"])
         hc = AREA_COLOR if key == "area" else SELECT_COLOR

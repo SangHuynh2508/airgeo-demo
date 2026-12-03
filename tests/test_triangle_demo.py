@@ -509,3 +509,77 @@ def test_dragging_a_line_by_its_body_moves_the_line_not_the_shape():
     assert sel.line_sel == 0
     c.do("undo")
     assert ends(c.board.get(1), c.board.get(1)["lines"][0])[0] == pytest.approx((450, 500))
+
+
+# ---- Tắt Ngoại tiếp: hình về cỡ cũ ----
+
+
+def test_turning_the_circumcircle_off_gives_the_shape_its_size_back(press):
+    from airgeo.geometry.hit import bbox
+    from airgeo.tools.select import STEPS
+    wide = {"kind": "triangle", "pts": [(200.0, 520.0), (900.0, 520.0), (420.0, 450.0)]}
+    c, sel = _selected(wide)
+    c.board.fit(1, c.fit_box)
+    size, scale = bbox(c.board.get(1)), c.board.scale
+    _press_menu(c, sel, "circum", press)
+    assert bbox(c.board.get(1))[2] - bbox(c.board.get(1))[0] < size[2] - size[0] - 50     # thu nhỏ
+    for _ in range(STEPS):
+        _press_menu(c, sel, "circum", press)
+    assert "circum" not in sel.show
+    assert bbox(c.board.get(1)) == pytest.approx(size) and c.board.scale == pytest.approx(scale)
+    _press_menu(c, sel, "circum", press)
+    _press_menu(c, sel, "incircle", press)                            # đổi sang Nội tiếp: cũng về cỡ cũ
+    assert bbox(c.board.get(1)) == pytest.approx(size)
+
+
+
+# ---- Chỉ hiện số đã nhập ----
+
+
+def _entered(values):
+    c = Controller(Config(), 1280, 720)
+    c.board.shapes.append(dict(TRI_345, id=1, given=[]))              # hình vừa vẽ: chưa nhập gì
+    p = c.panel
+    p.open(c.board.get(1), "AB", c.board)
+    p.values.update(values)
+    assert p.submit(c.board, c.fit_box), p.error
+    return c
+
+
+def _texts(c, selected=True):
+    from airgeo.ui.render import edge_labels
+    return [t for _, t, _, _ in edge_labels(c.board.get(1), c.board.scale, "cm", selected)]
+
+
+def test_only_numbers_the_user_entered_are_shown():
+    from airgeo.geometry.formulas import formula
+    c = _entered({"AB": "6"})
+    assert _texts(c) == ["6", "?", "?"] and _texts(c, False) == ["6"]
+    assert formula(c.board.get(1), "perimeter", c.board.scale, "cm")[1] is None      # chưa đủ số: chưa tính
+    c.panel.open(c.board.get(1), "BC", c.board)
+    assert c.panel.values == {"AB": "6", "BC": "", "CA": ""}          # ô chưa nhập không điền sẵn số từ hình vẽ
+    c.panel.values["BC"] = "8"
+    assert c.panel.submit(c.board, c.fit_box)                         # có tỉ lệ rồi vẫn được để trống ô
+    assert _texts(c) == ["6", "8", "?"]
+    c.panel.open(c.board.get(1), "CA", c.board)
+    c.panel.values["CA"] = "10"
+    assert c.panel.submit(c.board, c.fit_box)
+    assert _texts(c) == ["6", "8", "10"]
+    assert formula(c.board.get(1), "perimeter", c.board.scale, "cm") == ("P = AB + BC + CA", "6 + 8 + 10", "24 cm")
+
+
+def test_angles_and_line_lengths_wait_for_all_numbers(monkeypatch):
+    import airgeo.ui.render as render
+    from airgeo.geometry.line_formulas import line_formula
+    calls, real = [], render.put_text
+    monkeypatch.setattr(render, "put_text", lambda img, lines, *a, **kw: (calls.append(" ".join(lines)),
+                                                                          real(img, lines, *a, **kw))[1])
+    c = _entered({"AB": "6"})
+    s = c.board.get(1)
+    s["lines"] = [{"v": 1, "e": 2, "t": 0, "snap": "height"}]
+    c.do("select")
+    sel = c.tools["select"]
+    sel.selected, sel.show, sel.line_sel = 1, {"angles"}, 0
+    _frame(c)
+    assert not any("°" in t for t in calls)
+    assert line_formula(s, 0, "h_area", c.board.scale, "cm")[1] is None

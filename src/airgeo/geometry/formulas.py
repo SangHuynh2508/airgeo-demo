@@ -2,7 +2,7 @@
 Số lấy từ measure() / current_lengths(); ở đây chỉ đổi đơn vị và định dạng."""
 import math
 
-from airgeo.geometry.construct import current_lengths
+from airgeo.geometry.construct import complete, current_lengths
 from airgeo.geometry.measure import polygon_metrics
 from airgeo.geometry.units import to_units, trim
 
@@ -29,11 +29,12 @@ _FORMULAS = {"triangle": {"perimeter": "P = AB + BC + CA", "area": "S = ½ · AB
 
 def formula(shape, key, scale, unit):
     """(công thức, thế số, kết quả) – render ghép thành 1 dòng "P = AB + BC + CA = 3 + 4 + 5 = 12 cm".
-    None nếu hình / phép tính không có công thức. Chưa có tỉ lệ: (công thức, None, None) – không hiện số px."""
+    None nếu hình / phép tính không có công thức. Chưa có tỉ lệ hoặc chưa nhập đủ số đo: (công thức, None, None) –
+    không hiện số px, không tính từ số suy ra nét vẽ tay."""
     kind = shape["kind"]
     if key not in _FORMULAS.get(kind, {}):
         return None
-    if scale is None:
+    if scale is None or not complete(shape):
         return _FORMULAS[kind][key], None, None
 
     def n(px):                       # độ dài px -> số đã làm tròn đúng như hiện trên bảng
