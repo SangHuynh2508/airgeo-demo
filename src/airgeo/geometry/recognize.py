@@ -1,9 +1,7 @@
 """Nhận dạng nét vẽ thành hình và chuẩn hóa thành hình chính xác.
 
-!!! BẢN TẠM THỜI CHO DEMO !!!
-Dùng heuristic hình học của OpenCV (approxPolyDP + circularity). Giai đoạn sau sẽ thay
-bằng thuật toán tìm góc dựa trên tốc độ + độ cong của Sezgin, Stahovich & Davis (PUI 2001).
-Vì vậy recognize() đã nhận điểm kèm timestamp (x, y, t) dù hiện tại chưa dùng t.
+Đỉnh của nét kín tìm theo Sezgin, Stahovich & Davis (PUI 2001): tốc độ vẽ + độ cong, ghép lai theo sai số
+(geometry/sezgin.py) – nên cần điểm kèm timestamp (x, y, t). Hình tròn nhận bằng độ tròn 4πA/P².
 
 Kết quả là dict:
   {"kind": "circle" | "triangle" | "rect" | "trap" | "free", "pts": [(x, y), ...]}   (nét hở: "free")
@@ -15,12 +13,12 @@ import math
 import cv2
 import numpy as np
 
+from airgeo.geometry.sezgin import corners
 from airgeo.geometry.shapes import _square
 
 MIN_CIRCULARITY = 0.1   # nét kín có độ tròn thấp hơn coi như không bao diện tích
 MIN_LENGTH = 60        # nét ngắn hơn (px) coi như chấm/nhiễu do chụm chập chờn, giữ nguyên
 CLOSED_GAP = 0.20       # khoảng hở 2 đầu mút / độ dài nét, nhỏ hơn -> nét kín
-APPROX_EPS = 0.04       # epsilon của approxPolyDP, tính theo chu vi
 CIRCLE_STRONG = 0.85    # circularity >= ngưỡng này -> hình tròn (trừ khi là tam giác)
 CIRCLE_WEAK = 0.75      # circularity >= ngưỡng này và >= 5 đỉnh -> hình tròn
 PARALLEL_DEG = 12.0     # 2 cạnh đối lệch hướng <= bấy nhiêu độ coi như song song
@@ -53,12 +51,12 @@ def recognize(points, want=None):
     if gap / length > CLOSED_GAP:
         return free  # nét hở (thẳng hay cong) không phải hình: bảng chỉ giữ tam giác, chữ nhật, tròn
 
-    # Nét kín: đếm đỉnh bằng approxPolyDP + độ tròn 4*pi*A/P^2
+    # Nét kín: đỉnh theo Sezgin (tốc độ + độ cong) + độ tròn 4*pi*A/P^2
     cnt = xy.reshape(-1, 1, 2)
     perim = cv2.arcLength(cnt, True)
     area = abs(cv2.contourArea(cnt))
     circularity = 4 * math.pi * area / (perim * perim) if perim > 0 else 0
-    approx = cv2.approxPolyDP(cnt, APPROX_EPS * perim, True).reshape(-1, 2)
+    approx = corners(points)
     v = len(approx)
     info.update(tron=round(circularity, 2), dinh=v)
 
@@ -71,20 +69,17 @@ def recognize(points, want=None):
         box = [tuple(map(float, p)) for p in cv2.boxPoints(cv2.minAreaRect(cnt))]
         return {"kind": "rect", "pts": _square(box, 1.0) if want == "square" else box, "info": info}
     if want == "trap":
-        # đếm lại đỉnh với epsilon nhỏ dần tới khi ra 4 (góc đáy trên ngắn bị approxPolyDP cắt mất)
-        quad = next((q for e in (APPROX_EPS, 0.03, 0.02, 0.05, 0.015, 0.06)
-                     if len(q := cv2.approxPolyDP(cnt, e * perim, True).reshape(-1, 2)) == 4), None)
-        if quad is None:
+        a = corners(points, 4)          # fit 4 đỉnh sai số nhỏ nhất (đáy trên ngắn vẫn giữ 2 góc)
+        if not a:
             return free
-        a = [(float(x), float(y)) for x, y in quad]
         d0, d1 = _line_diff(a[0], a[1], a[3], a[2]), _line_diff(a[1], a[2], a[0], a[3])
         return {"kind": "trap", "pts": a if d0 <= d1 else a[1:] + a[:1], "info": info}   # cặp song song nhất là 2 đáy
     if v == 3:
-        return {"kind": "triangle", "pts": [tuple(p) for p in approx], "info": info}
+        return {"kind": "triangle", "pts": approx, "info": info}
     if circularity >= CIRCLE_STRONG or (v >= 5 and circularity >= CIRCLE_WEAK):
         return {**_fit_circle(cnt, xy), "info": info}
     if v == 4:
-        a = [(float(x), float(y)) for x, y in approx]
+        a = approx
         d0, d1 = _line_diff(a[0], a[1], a[3], a[2]), _line_diff(a[1], a[2], a[0], a[3])
         if min(d0, d1) <= PARALLEL_DEG and max(d0, d1) > TRAP_LEG_DEG:     # đúng 1 cặp cạnh đối song song
             return {"kind": "trap", "pts": a if d0 <= d1 else a[1:] + a[:1], "info": info}
