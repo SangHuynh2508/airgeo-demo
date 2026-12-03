@@ -9,7 +9,7 @@ import cv2
 import numpy as np
 
 from airgeo.geometry.construct import edges, trap_height
-from airgeo.geometry.extra_lines import FEET, line_end
+from airgeo.geometry.extra_lines import foot_names, line_end
 from airgeo.geometry.formulas import formula, triangle_height
 from airgeo.geometry.hit import bbox, contains, distance_to_shape
 from airgeo.geometry.measure import POLYGONS, centroid, measure
@@ -439,7 +439,7 @@ def draw_lines(img, shape, scale=None, unit="cm", selected=False):
     trung tuyến có 2 vạch bằng nhau ở chân M, phân giác có 2 cung bằng nhau ở đỉnh (chân K). Chân ngoài cạnh (đường
     cao tam giác tù): kéo dài cạnh bằng nét đứt. Hình đang chọn: chân có chấm tròn để cầm kéo dọc cạnh."""
     pts = shape.get("pts", [])
-    for line in shape.get("lines", []):
+    for line, name in zip(shape.get("lines", []), foot_names(shape) if shape.get("lines") else []):
         v, e = pts[line["v"]], line["e"]
         p, q = pts[e], pts[(e + 1) % len(pts)]
         end = line_end(shape, line)
@@ -463,7 +463,7 @@ def draw_lines(img, shape, scale=None, unit="cm", selected=False):
         if nx * (v[0] - end[0]) + ny * (v[1] - end[1]) < 0:
             nx, ny = -nx, -ny
         side = 1 if math.dist(end, q) >= math.dist(end, p) else -1       # phía còn nhiều cạnh
-        _value(img, FEET[snap], (end[0] + nx * 22 + ux * 18 * side, end[1] + ny * 22 + uy * 18 * side), LINE_COLOR)
+        _value(img, name, (end[0] + nx * 22 + ux * 18 * side, end[1] + ny * 22 + uy * 18 * side), LINE_COLOR)
 
 
 CIRCLE_COLOR = (255, 190, 70)         # đường tròn ngoại / nội tiếp và các bước dựng (xanh da trời, BGR)

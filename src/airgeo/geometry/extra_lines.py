@@ -16,6 +16,20 @@ SNAP_DEG = 10.0     # lệch hướng <= bấy nhiêu độ so với đường �
 MAGNET = 15         # kéo chân đường tới cách chân đường đặc biệt <= bấy nhiêu px thì hít vào
 NAMES = {"height": "Đường cao", "median": "Trung tuyến", "bisector": "Phân giác", None: "Đoạn thẳng"}
 FEET = {"height": "H", "median": "M", "bisector": "K", None: "E"}      # tên chân đường (AH, AM, AK như SGK)
+SPARE = "DEFGNPQRSTUVXYZ"   # tên dự phòng khi tên ưu tiên đã dùng (không lấy H M K: dễ hiểu nhầm loại đường)
+
+
+def foot_names(shape):
+    """Tên chân từng đường phụ, không trùng nhau, không trùng tên đỉnh hay tâm O / I: đường đầu tiên mỗi loại lấy
+    tên quen (H, M, K, E), đường sau cùng loại lấy tên dự phòng (2 phân giác: K và D)."""
+    used, out = set("ABCD"[:len(shape["pts"])]) | {"O", "I"}, []
+    for line in shape.get("lines", []):
+        name = FEET[line["snap"]]
+        if name in used:
+            name = next(c for c in SPARE if c not in used)
+        used.add(name)
+        out.append(name)
+    return out
 
 
 def _ends(shape, e):

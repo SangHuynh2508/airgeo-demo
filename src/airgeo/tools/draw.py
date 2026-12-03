@@ -2,7 +2,7 @@
 
 Cột "Vẽ hình" bên phải (chỗ cột Tính, áp 2 ngón để bấm): chọn trước loại tứ giác – Tự nhận / Hình vuông /
 Chữ nhật / Hình thang. Đã chọn thì nét kín nào cũng ép về loại đó (recognize want); giữ tới khi đổi."""
-from airgeo.geometry.extra_lines import FEET, NAMES, from_stroke
+from airgeo.geometry.extra_lines import NAMES, foot_names, from_stroke
 from airgeo.tools.select import MENU_GAP, MENU_H, MENU_W
 
 KINDS = {"auto": "Tự nhận", "square": "Hình vuông", "rect": "Chữ nhật", "trap": "Hình thang"}
@@ -49,7 +49,8 @@ class DrawTool:
                 line = from_stroke(s, raw)
                 if line:
                     ctl.board.add_line(s["id"], line)
-                    ctl.notify(f'{NAMES[line["snap"]]} {"ABCD"[line["v"]]}{FEET[line["snap"]]}', t)
+                    s = ctl.board.get(s["id"])
+                    ctl.notify(f'{NAMES[line["snap"]]} {"ABCD"[line["v"]]}{foot_names(s)[-1]}', t)
                     return
             ctl.notify("Không nhận ra hình – vẽ lại", t)
         else:

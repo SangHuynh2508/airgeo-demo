@@ -276,3 +276,21 @@ def test_incircle_last_step_marks_the_right_angles_at_the_touch_points(monkeypat
     f = _frame(c)
     assert f[396:404, 396:404].any()                                   # đỉnh trái đường tròn (400, 400)
     assert f[486:491, 482:487].any()                                   # ô vuông tại tiếp điểm (500, 500), về phía A
+
+
+def test_each_foot_gets_its_own_letter():
+    from airgeo.geometry.extra_lines import foot_names
+    s = dict(TRI, lines=[{"v": 0, "e": 1, "t": 0, "snap": "bisector"}, {"v": 1, "e": 2, "t": 0, "snap": "bisector"},
+                         {"v": 2, "e": 0, "t": 0, "snap": "height"}, {"v": 2, "e": 0, "t": 0.3, "snap": None}])
+    names = foot_names(s)
+    assert names[0] == "K" and names[2] == "H" and len(set(names)) == 4
+    assert not set(names) & set("ABCOI")                                # không trùng tên đỉnh, tâm O / I
+
+
+def test_drawing_a_second_bisector_reports_its_own_letter(stroke):
+    c = Controller(Config(), 1280, 720)
+    c.board.shapes.append(dict(TRI, id=1, lines=[{"v": 0, "e": 1, "t": 0, "snap": "bisector"}]))
+    ca, cb = math.dist((400, 200), (300, 500)), math.dist((400, 200), (700, 500))
+    fx = 300 + 400 * ca / (ca + cb)
+    stroke(c, [p[:2] for p in _line((400, 200), (fx + 4, 497))])
+    assert c.message == "Phân giác CD"
