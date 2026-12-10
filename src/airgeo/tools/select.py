@@ -37,6 +37,7 @@ FORMULA_KEYS = ("perimeter", "area") + CIRCLES     # mỗi lúc 1 dòng công th
 HANDLE_OFFSET = 32
 HANDLE_R, HANDLE_HIT = 20, 35     # bán kính vẽ / vùng bấm tay cầm xoay (px)
 HANDLE_NEAR = 110                 # tay cầm cách nét hình không quá chừng này px (góc khung bao trống xa hình thì bỏ)
+ZOOM_MIN = 120                    # thu nhỏ tới cạnh dài khung bao còn chừng này px
 TRASH_R = 136                     # vùng xóa: 1/4 hình tròn bán kính chừng này px ở góc trên trái
 TRASH_WARN = 60                   # dải cảnh báo "sắp xóa" quanh vùng xóa
 
@@ -54,6 +55,7 @@ class SelectTool:
         self.near_trash = False     # đang kéo, tay sát vùng xóa: vùng to ra, hình tô đỏ
         self.avoid = []             # khung viên số đo góc vừa vẽ (render ghi mỗi frame): tay cầm xoay không đè lên
         self.rotation = None        # đang xoay: {"pivot", "a0", "pts0", "kind", "applied", "pos"}
+        self.zoom = None            # đang phóng / thu: {"c" tâm khung bao, "half" nửa khung lúc cầm, "d0", "pos"}
         self.selected = None        # id hình đang chọn
         self.show = set()           # số đo đang hiện của hình đang chọn
         self.step = 1               # bước dựng đường tròn ngoại / nội tiếp đang hiện (1..STEPS)
@@ -96,29 +98,53 @@ class SelectTool:
         lần cầm hình) nhưng không quá HANDLE_NEAR (góc khung bao trống – cạnh huyền đi xuống – cũng là xa hình)."""
         if shape is None or shape["kind"] == "circle":
             return None
-        pts = shape["pts"]
-        xs, ys = [p[0] for p in pts], [p[1] for p in pts]
-        r = HANDLE_R + 4
+        return self._place(shape, 1, -1)
 
-        def spot(x, y):     # kẹp vào vùng vẽ (dưới dải nút, ngoài cột Tính, không sát mép dưới)
-            return min(max(x, 20), self.menu_x - 20), min(max(y, self.top + 40), self.height - 40)
+    def _place(self, shape, sx, sy, away=None):
+        """Chỗ trống cho tay cầm gần góc khung bao (sx, sy = +1 phải / dưới, -1 trái / trên) nhất; away: tay cầm
+        khác, giữ cách > 2 vùng bấm."""
+        spot, (x0, y0, x1, y1) = self._spot, bbox(shape)
+        cx, cy = x1 if sx > 0 else x0, y1 if sy > 0 else y0
 
         def free(c):
-            return (all(math.dist(c, p) > 60 for p in pts) and HANDLE_HIT + 5 < distance_to_shape(c, shape) <= HANDLE_NEAR
-                    and not contains(c, shape) and not any(x0 - r <= c[0] <= x1 + r and y0 - r <= c[1] <= y1 + r
-                                                           for x0, y0, x1, y1 in self.avoid))
-
-        ideal = spot(max(xs) + HANDLE_OFFSET, min(ys) - HANDLE_OFFSET)
+            return self._free(c, shape) and (away is None or math.dist(c, away) > 2 * HANDLE_HIT)
+        ideal = spot(cx + sx * HANDLE_OFFSET, cy + sy * HANDLE_OFFSET)
         for d in (HANDLE_OFFSET, HANDLE_OFFSET + 28):        # sát đỉnh thì ra xa hơn
-            c = spot(max(xs) + d, min(ys) - d)
+            c = spot(cx + sx * d, cy + sy * d)
             if free(c):
                 return c
         # ponytail: 12 hướng x 2 khoảng quanh mỗi đỉnh (~100 điểm); đủ cho tam giác / chữ nhật
         near = [spot(x + d * math.cos(math.radians(a)), y + d * math.sin(math.radians(a)))
-                for x, y in pts for d in (70, 100) for a in range(0, 360, 30)]
-        near += [spot(x, y) for d in (HANDLE_OFFSET, HANDLE_OFFSET + 28)
-                 for x in (min(xs) - d, max(xs) + d) for y in (min(ys) - d, max(ys) + d)]
+                for x, y in shape["pts"] for d in (70, 100) for a in range(0, 360, 30)]
+        near += [spot(x, y) for d in (HANDLE_OFFSET, HANDLE_OFFSET + 28) for x in (x0 - d, x1 + d) for y in (y0 - d, y1 + d)]
         return min(filter(free, near), key=lambda c: math.dist(c, ideal), default=ideal)
+
+    def _spot(self, x, y):
+        """Kẹp vào vùng vẽ (dưới dải nút, ngoài cột Tính, không sát mép dưới)."""
+        return min(max(x, 20), self.menu_x - 20), min(max(y, self.top + 40), self.height - 40)
+
+    def _free(self, c, shape):
+        """Chỗ trống cho tay cầm: cách đỉnh > 60 px, không đè viên góc, ngoài hình, cách nét > HANDLE_HIT (không cướp
+        lần cầm hình) nhưng không quá HANDLE_NEAR."""
+        r = HANDLE_R + 4
+        return (all(math.dist(c, p) > 60 for p in shape["pts"])
+                and HANDLE_HIT + 5 < distance_to_shape(c, shape) <= HANDLE_NEAR and not contains(c, shape)
+                and not any(x0 - r <= c[0] <= x1 + r and y0 - r <= c[1] <= y1 + r for x0, y0, x1, y1 in self.avoid))
+
+    def zoom_handle(self, shape):
+        """Tay cầm phóng to / thu nhỏ (cả hình tròn): chỗ trống gần góc dưới phải khung bao nhất, xa tay cầm xoay."""
+        return None if shape is None else self._place(shape, 1, 1, self.handle(shape))
+
+    def _zoom(self, board, pos):
+        """Co giãn quanh tâm khung bao theo tỉ lệ khoảng cách tay - tâm so với lúc cầm; board.fit nhân cả tỉ lệ px/cm
+        nên số đo (cm) giữ nguyên. Không ra ngoài vùng vẽ, không nhỏ hơn ZOOM_MIN."""
+        z = self.zoom
+        (cx, cy), (hw, hh) = z["c"], z["half"]
+        k = math.dist(pos, z["c"]) / z["d0"]
+        k_max = min((cx - 0) / hw, (self.menu_x - cx) / hw, (cy - self.top) / hh, (self.height - cy) / hh)
+        k = min(max(k, min(ZOOM_MIN / (2 * max(hw, hh)), 1.0)), max(k_max, 1.0))
+        board.fit(self.selected, (cx - hw * k, cy - hh * k, cx + hw * k, cy + hh * k))
+        z["pos"] = pos
 
     def _label_at(self, board, pos):
         """Ô số đo có viên nhãn dưới pos: cả mặt viên (khung do render dùng để vẽ), ít nhất label_radius quanh tâm.
@@ -155,6 +181,14 @@ class SelectTool:
                 p = center(shape)
                 self.rotation = {"pivot": p, "a0": math.atan2(ev.pos[1] - p[1], ev.pos[0] - p[0]), "pos": ev.pos,
                                  "pts0": list(shape["pts"]), "kind": shape["kind"], "applied": 0.0}
+                self._grab, self._dragging = ev.pos, False
+                return
+            z = self.zoom_handle(board.get(self.selected)) if self.selected else None
+            if z and math.dist(ev.pos, z) <= HANDLE_HIT:
+                x0, y0, x1, y1 = bbox(board.get(self.selected))
+                c = ((x0 + x1) / 2, (y0 + y1) / 2)
+                self.zoom = {"c": c, "half": ((x1 - x0) / 2 or 1, (y1 - y0) / 2 or 1),
+                             "d0": math.dist(ev.pos, c) or 1, "pos": ev.pos}
                 self._grab, self._dragging = ev.pos, False
                 return
             shape = board.get(self.selected) if self.selected else None
@@ -215,7 +249,9 @@ class SelectTool:
                 if new:                                    # ra khỏi cạnh thì đứng yên ở chỗ cuối còn hợp lệ
                     shape["lines"][i] = new
                 return
-            if self.rotation:
+            if self.zoom:
+                self._zoom(board, ev.pos)
+            elif self.rotation:
                 self._rotate(board, ev.pos)
                 self._last = ev.pos
             else:
@@ -224,7 +260,7 @@ class SelectTool:
                 board.translate(self.selected, dx, dy)
                 self._last = (self._last[0] + dx, self._last[1] + dy)
             shape = board.get(self.selected)       # None nếu U gỡ mất hình giữa lúc kéo
-            gap = math.dist(ev.pos, self.trash) if shape is not None and not self.rotation else math.inf
+            gap = math.dist(ev.pos, self.trash) if shape is not None and not (self.rotation or self.zoom) else math.inf
             self.near_trash = gap <= TRASH_R + TRASH_WARN
             if gap <= TRASH_R:
                 board.undo(self._snap)   # hình về chỗ cũ rồi mới xóa: Undo trả hình về đúng chỗ trước khi kéo
@@ -241,7 +277,7 @@ class SelectTool:
                 self.selected = None
                 self._pick_line(None)
             self._grab, self._dragging, self._clear_at, self._line = None, False, None, None
-            self.rotation, self.near_trash = None, False
+            self.rotation, self.zoom, self.near_trash = None, None, False
 
     def _pick_line(self, i):
         if i != self.line_sel:
@@ -303,5 +339,5 @@ class SelectTool:
         self.show = set()
         self._regrow(ctl)
         self.selected, self._grab, self._dragging, self._clear_at, self._line = None, None, False, None, None
-        self.show, self.rotation, self.near_trash = set(), None, False
+        self.show, self.rotation, self.zoom, self.near_trash = set(), None, None, False
         self._pick_line(None)

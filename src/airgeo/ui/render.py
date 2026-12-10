@@ -384,6 +384,18 @@ def draw_rotation_handle(img, shape, tool):
     cv2.circle(img, ip(tip), 4, SELECT_COLOR, -1, cv2.LINE_AA)
 
 
+def draw_zoom_handle(img, shape, tool):
+    """Tay cầm phóng to / thu nhỏ: mũi tên chéo 2 đầu; đang kéo thì đi theo tay."""
+    h = tool.zoom["pos"] if tool.zoom and tool._dragging else tool.zoom_handle(shape)
+    if h is None:
+        return
+    cv2.circle(img, ip(h), HANDLE_R, (40, 40, 40), -1, cv2.LINE_AA)
+    cv2.circle(img, ip(h), HANDLE_R, SELECT_COLOR, 2, cv2.LINE_AA)
+    a, b = (h[0] - 9, h[1] - 9), (h[0] + 9, h[1] + 9)
+    cv2.arrowedLine(img, ip(h), ip(a), SELECT_COLOR, 2, cv2.LINE_AA, tipLength=0.5)
+    cv2.arrowedLine(img, ip(h), ip(b), SELECT_COLOR, 2, cv2.LINE_AA, tipLength=0.5)
+
+
 def draw_trash(img, near=False):
     """Vùng xóa ở góc trên trái (chỉ hiện khi đang kéo hình): kéo hình vào là xóa. near: tay sắp vào – vùng to thêm
     20 px, đỏ tươi hơn, viền trắng dày (vùng bấm vẫn là TRASH_R)."""
@@ -654,7 +666,8 @@ def _draw_selected(img, ctl, tool, shape):
     if fkey and li is None:
         tool.avoid.append(draw_formula(img, shape, fkey, b.scale, b.unit, tool.avoid, tool.menu_x, ctl.bounds[1]))
     draw_rotation_handle(img, shape, tool)
-    if tool._dragging and not tool.rotation:
+    draw_zoom_handle(img, shape, tool)
+    if tool._dragging and not (tool.rotation or tool.zoom):
         draw_trash(img, tool.near_trash)
 
 

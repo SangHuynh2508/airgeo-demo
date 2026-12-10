@@ -631,3 +631,64 @@ def test_circle_letters_keep_clear_of_aux_lines(monkeypatch, which, names):
     _frame(c)
     for name in names:
         assert min(_segment_distance(at[name], *ends(s, ln)) for ln in s["lines"]) > 20, name
+
+
+# ---- Góp ý: tự phóng to / thu nhỏ hình (tay cầm góc), số đo cm giữ nguyên ----
+def _zoom_drag(c, sel, stroke, factor):
+    from airgeo.geometry.hit import bbox
+    x0, y0, x1, y1 = bbox(c.board.get(1))
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    h = sel.zoom_handle(c.board.get(1))
+    to = (cx + (h[0] - cx) * factor, cy + (h[1] - cy) * factor)
+    stroke(c, [h, ((h[0] + to[0]) / 2, (h[1] + to[1]) / 2), to])
+    return (cx, cy), x1 - x0
+
+
+@pytest.mark.parametrize("factor", [1.2, 0.7])
+def test_zoom_handle_scales_the_shape_around_its_center_keeping_cm(stroke, factor):
+    from airgeo.geometry.construct import current_lengths
+    from airgeo.geometry.hit import bbox
+    c, sel = _selected(TRI)
+    cm = {k: v / c.board.scale for k, v in current_lengths(c.board.get(1)).items()}
+    (cx, cy), w = _zoom_drag(c, sel, stroke, factor)
+    x0, y0, x1, y1 = bbox(c.board.get(1))
+    assert (x1 - x0) / w == pytest.approx(factor, rel=0.02)
+    assert ((x0 + x1) / 2, (y0 + y1) / 2) == pytest.approx((cx, cy))
+    assert {k: v / c.board.scale for k, v in current_lengths(c.board.get(1)).items()} == pytest.approx(cm)
+    assert sel.selected == 1 and c.board._history                          # vẫn chọn hình, U lấy lại cỡ cũ
+
+
+def test_zoom_stays_inside_the_board_and_not_too_small(stroke):
+    from airgeo.geometry.hit import bbox
+    c, sel = _selected(TRI)
+    _zoom_drag(c, sel, stroke, 3.0)
+    x0, y0, x1, y1 = bbox(c.board.get(1))
+    assert x0 >= 0 and y0 >= sel.top and x1 <= sel.menu_x and y1 <= sel.height
+    _zoom_drag(c, sel, stroke, 0.05)
+    x0, y0, x1, y1 = bbox(c.board.get(1))
+    assert max(x1 - x0, y1 - y0) >= 119
+
+
+def test_circle_zooms_too(stroke):
+    c, sel = _selected({"kind": "circle", "pts": [], "center": (500.0, 350.0), "radius": 100.0})
+    _zoom_drag(c, sel, stroke, 1.5)
+    assert c.board.get(1)["radius"] == pytest.approx(150, rel=0.03)
+
+
+def test_zoom_handle_is_drawn_apart_from_the_rotation_handle():
+    from airgeo.ui.render import SELECT_COLOR
+    c, sel = _selected(TRI)
+    h, rot = sel.zoom_handle(c.board.get(1)), sel.handle(c.board.get(1))
+    assert math.dist(h, rot) > 70
+    f = _frame(c)
+    x, y = int(h[0]), int(h[1])
+    assert (f[y - 21:y + 22, x - 21:x + 22] == SELECT_COLOR).all(-1).any()
+
+
+@pytest.mark.parametrize("shape", [TRI, {"kind": "rect", "pts": [(350.0, 450.0), (650.0, 450.0), (650.0, 250.0),
+                                                                  (350.0, 250.0)]}])
+def test_zoom_handle_does_not_cover_a_vertex_letter(shape):
+    c, sel = _selected(shape)
+    _frame(c)                                                                 # render ghi sel.avoid như app
+    h = sel.zoom_handle(c.board.get(1))
+    assert all(math.dist(h, p) > 60 for p in shape["pts"])
