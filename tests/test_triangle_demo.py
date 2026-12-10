@@ -692,3 +692,68 @@ def test_zoom_handle_does_not_cover_a_vertex_letter(shape):
     _frame(c)                                                                 # render ghi sel.avoid như app
     h = sel.zoom_handle(c.board.get(1))
     assert all(math.dist(h, p) > 60 for p in shape["pts"])
+
+
+# ---- Góp ý: đường trong hình vuông / chữ nhật ----
+# SQ: A(300,500) B(600,500) C(600,200) D(300,200), cạnh 3 cm (100 px/cm); R43: AB 4, BC 3
+SQ = {"kind": "rect", "pts": [(300.0, 500.0), (600.0, 500.0), (600.0, 200.0), (300.0, 200.0)], "id": 1}
+R43 = {"kind": "rect", "pts": [(300.0, 500.0), (700.0, 500.0), (700.0, 200.0), (300.0, 200.0)], "id": 1}
+
+
+def _rf(shape, lines, key):
+    from airgeo.geometry.line_formulas import line_formula
+    return line_formula(dict(shape, lines=lines), 0, key, 100.0, "cm")[:3]
+
+
+def test_stroke_from_a_corner_to_the_opposite_corner_is_a_diagonal(stroke):
+    from airgeo.geometry.extra_lines import describe, ends
+    s = dict(SQ)
+    line = _seg(s, (306, 494), (592, 212))
+    s["lines"] = [line]
+    assert line["snap"] == "diagonal" and describe(s, 0) == "Đường chéo AC"
+    assert tuple(map(round, ends(s, line)[1])) == (600, 200)
+    c = Controller(Config(), 1280, 720)
+    c.board.shapes.append(dict(SQ))
+    stroke(c, [p[:2] for p in _line((594, 494), (308, 206))])              # B -> D
+    assert c.message == "Đường chéo BD"
+
+
+def test_square_diagonal_formulas():
+    from airgeo.geometry.line_formulas import options
+    d = [{"v": 0, "e": 1, "t": 1.0, "snap": "diagonal"}]
+    assert [k for k, _ in options(dict(SQ, lines=d), 0)] == ["d_py", "d_sq", "d_area"]
+    assert _rf(SQ, d, "d_py") == ("AC = √(AB² + BC²)", "√(3² + 3²)", "4.24 cm")
+    assert _rf(SQ, d, "d_sq") == ("AC = AB · √2", "3 · √2", "4.24 cm")
+    assert _rf(SQ, d, "d_area") == ("S = AC² / 2", "(3√2)² / 2", "9 cm²")
+
+
+def test_rectangle_diagonal_is_pythagoras_only():
+    from airgeo.geometry.line_formulas import options
+    d = [{"v": 0, "e": 1, "t": 1.0, "snap": "diagonal"}]
+    assert [k for k, _ in options(dict(R43, lines=d), 0)] == ["d_py"]
+    assert _rf(R43, d, "d_py") == ("AC = √(AB² + BC²)", "√(4² + 3²)", "5 cm")
+
+
+def test_segment_joining_midpoints_of_two_adjacent_sides_is_half_the_diagonal():
+    from airgeo.geometry.extra_lines import describe, kind
+    s = dict(SQ)
+    line = _seg(s, (452, 497), (597, 352))                                   # trung điểm AB, BC
+    s["lines"] = [line]
+    assert kind(s, line) == "midline" and describe(s, 0) == "Đường trung bình MN"
+    assert _rf(SQ, [line], "mid") == ("MN = ½ · AC = ½ · √(AB² + BC²)", "½ · √(3² + 3²)", "2.12 cm")
+
+
+def test_segment_joining_midpoints_of_opposite_sides_of_a_rectangle_equals_the_other_side():
+    mid = [{"p": [0, 0.5], "q": [2, 0.5], "snap": None}]                     # trung điểm AB, CD
+    assert _rf(R43, mid, "mid") == ("MN = BC", "3", "3 cm")
+
+
+def test_diagonal_end_reuses_the_vertex_letter_and_is_not_labelled_twice(monkeypatch):
+    import airgeo.ui.render as render
+    from airgeo.geometry.extra_lines import point_names
+    s = dict(SQ, lines=[{"v": 0, "e": 1, "t": 1.0, "snap": "diagonal"}])
+    assert point_names(s) == [("A", "C")]
+    calls, real = [], render._value
+    monkeypatch.setattr(render, "_value", lambda img, txt, *a: (calls.append(txt), real(img, txt, *a)))
+    render.draw_lines(np.zeros((720, 1280, 3), np.uint8), s)
+    assert "C" not in calls

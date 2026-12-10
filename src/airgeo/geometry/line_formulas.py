@@ -1,6 +1,7 @@
 """Công thức theo từng đường phụ (geometry/extra_lines.py), như các bài tập SGK: đường cao -> diện tích, Py-ta-go,
 hệ thức lượng trong tam giác vuông; trung tuyến -> độ dài; phân giác -> tính chất chia cạnh đối; đường trung bình;
-đoạn song song -> Ta-lét. Thế số bằng chính số làm tròn như hiện trên bảng, kết quả tính từ các số đó."""
+đoạn song song -> Ta-lét; hình vuông / chữ nhật: đường chéo (Py-ta-go, a√2, S = d²/2), đoạn nối trung điểm.
+Thế số bằng chính số làm tròn như hiện trên bảng, kết quả tính từ các số đó."""
 import math
 
 from airgeo.geometry.construct import complete
@@ -31,6 +32,19 @@ def _items(shape, i):
     def t(v):
         return trim(v)
 
+    if k == "diagonal":                   # VY: đỉnh -> đỉnh đối diện, P là đỉnh kề giữa (tam giác vuông VPY)
+        v = line["v"]
+        V, P = pts[v], pts[(v + 1) % n]
+        VP, PY, VY = edge(v, (v + 1) % n), edge((v + 1) % n, (v + 2) % n), L[v] + Y
+        vp, py = d(V, P), d(P, y)
+        out = [("d_py", f"Pytago {L[v]}{L[(v + 1) % n]}{Y}", f"{VY} = √({VP}² + {PY}²)",
+                lambda f: (f"√({t(f(vp))}² + {t(f(py))}²)", math.hypot(f(vp), f(py)), 1), [(V, P), (P, y), (V, y)])]
+        if math.isclose(vp, py, rel_tol=1e-3):                   # hình vuông
+            out += [("d_sq", f"{VY} = {VP}√2", f"{VY} = {VP} · √2",
+                     lambda f: (f"{t(f(vp))} · √2", f(vp) * math.sqrt(2), 1), [(V, y), (V, P)]),
+                    ("d_area", "Diện tích", f"S = {VY}² / 2",            # thế d = a√2 (không làm tròn) -> S = a²
+                     lambda f: (f"({t(f(vp))}√2)² / 2", f(vp) ** 2, 2), [(V, y)])]
+        return out
     if "v" in line:
         v, e = line["v"], line["e"]
         P, Q = pts[e], pts[(e + 1) % n]
@@ -84,6 +98,18 @@ def _items(shape, i):
         a, b = pts[ks[0]], pts[(ks[0] + 1) % n]
         return [("mid", f"Độ dài {XY}", f"{XY} = ½ · {edge(ks[0], (ks[0] + 1) % n)}",
                  lambda f: (f"½ · {t(f(d(a, b)))}", f(d(a, b)) / 2, 1), [(x, y), (a, b)])]
+    if k == "midline" and shape["kind"] == "rect" and ks:      # nối trung điểm 2 cạnh đối: bằng cạnh kia
+        a, b = pts[ks[0]], pts[(ks[0] + 1) % n]
+        return [("mid", f"Độ dài {XY}", f"{XY} = {edge(ks[0], (ks[0] + 1) % n)}",
+                 lambda f: (t(f(d(a, b))), f(d(a, b)), 1), [(x, y), (a, b)])]
+    if k == "midline" and shape["kind"] == "rect":               # 2 cạnh kề: đường trung bình tam giác -> ½ đường chéo
+        o = ({e1, (e1 + 1) % n} & {e2, (e2 + 1) % n}).pop()      # đỉnh chung
+        p_, q_ = ({e1, (e1 + 1) % n} - {o}).pop(), ({e2, (e2 + 1) % n} - {o}).pop()
+        A, O, C = pts[p_], pts[o], pts[q_]
+        AC, AO, OC = L[min(p_, q_)] + L[max(p_, q_)], edge(*sorted((p_, o))), edge(*sorted((o, q_)))
+        return [("mid", f"Độ dài {XY}", f"{XY} = ½ · {AC} = ½ · √({AO}² + {OC}²)",
+                 lambda f: (f"½ · √({t(f(d(A, O)))}² + {t(f(d(O, C)))}²)", math.hypot(f(d(A, O)), f(d(O, C))) / 2, 1),
+                 [(x, y), (A, C)])]
     if k == "midline":
         (a, b), (c, g) = [(pts[j], pts[(j + 1) % n]) for j in ks]
         return [("mid", f"Độ dài {XY}", f"{XY} = ({edge(ks[0], (ks[0] + 1) % n)} + {edge(ks[1], (ks[1] + 1) % n)}) / 2",

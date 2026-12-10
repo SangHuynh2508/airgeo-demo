@@ -116,7 +116,8 @@ class SelectTool:
         # ponytail: 12 hướng x 2 khoảng quanh mỗi đỉnh (~100 điểm); đủ cho tam giác / chữ nhật
         near = [spot(x + d * math.cos(math.radians(a)), y + d * math.sin(math.radians(a)))
                 for x, y in shape["pts"] for d in (70, 100) for a in range(0, 360, 30)]
-        near += [spot(x, y) for d in (HANDLE_OFFSET, HANDLE_OFFSET + 28) for x in (x0 - d, x1 + d) for y in (y0 - d, y1 + d)]
+        near += [spot(x, y) for d in (HANDLE_OFFSET, HANDLE_OFFSET + 28)
+                 for x in (x0 - d, x1 + d) for y in (y0 - d, y1 + d)]
         return min(filter(free, near), key=lambda c: math.dist(c, ideal), default=ideal)
 
     def _spot(self, x, y):

@@ -510,8 +510,8 @@ def draw_lines(img, shape, scale=None, unit="cm", selected=False, pick=None, dim
             for _, h in handles(shape, line):
                 cv2.circle(img, ip(h), 8, col, -1, cv2.LINE_AA)
         # tên đầu mút trên cạnh: phía trong hình, lệch dọc cạnh khỏi đường – phía ngoài là chỗ số đo cạnh
-        for e, end, other, name in zip(sides, (b,) if "v" in line else (a, b), (a,) if "v" in line else (b, a),
-                                       names[-1:] if "v" in line else names):
+        named = [] if k == "diagonal" else names[-1:] if "v" in line else names      # đường chéo: đầu là đỉnh, có tên
+        for e, end, other, name in zip(sides, (b,) if "v" in line else (a, b), (a,) if "v" in line else (b, a), named):
             p, q = pts[e], pts[(e + 1) % n]
             ux, uy = _unit_vec(p, q)
             nx, ny = -uy, ux

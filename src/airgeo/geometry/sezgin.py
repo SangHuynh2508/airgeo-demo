@@ -21,7 +21,8 @@ Phần thêm cho nét kín (bài báo không nói): đầu = cuối nên bỏ đ
 dưới ngưỡng (ít đỉnh nhất – đúng tinh thần bước 5): điểm đầu nét khi bắt đầu vẽ giữa cạnh, đỉnh rác trong H0 (nhiễu
 trùng hợp vừa ở Fd vừa ở Fs). Tỉa từ fit cuối (đủ mọi ứng viên) chứ không từ Hf đầu tiên dưới ngưỡng: nét dày,
 rung, không timestamp thì Hf đầu tiên có thể đã chứa 1 đỉnh rác mà thiếu 1 góc thật (thang -> "free"); tỉa từ fit đầy
-đủ giữ được đủ góc thật (thử hình thang rung 2–5 px: đúng loại bằng hoặc hơn approxPolyDP ở mọi góc). Đường cong (Bézier, mục 3.1.2) không cần: bảng chỉ có
+đủ giữ được đủ góc thật (thử hình thang rung 2–5 px: đúng loại bằng hoặc hơn approxPolyDP ở mọi góc).
+Đường cong (Bézier, mục 3.1.2) không cần: bảng chỉ có
 đa giác và hình tròn (hình tròn nhận bằng độ tròn ở recognize.py).
 """
 import functools

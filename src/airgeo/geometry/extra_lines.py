@@ -3,7 +3,7 @@ và đoạn nối 2 điểm trên 2 cạnh (đường trung bình, đoạn song 
 
 Lưu trong hình, shape["lines"]:
 - từ đỉnh: {"v": đỉnh, "e": cạnh (nối đỉnh e với e+1), "t": vị trí chân trên cạnh (0..1),
-  "snap": "height" | "median" | "bisector" | None}. Đã hít thì chân tính lại từ hình mỗi lần dùng.
+  "snap": "height" | "median" | "bisector" | "diagonal" (tứ giác: tới đỉnh đối diện) | None}. Đã hít thì chân tính lại từ hình mỗi lần dùng.
 - nối 2 cạnh: {"p": [cạnh, t], "q": [cạnh, t], "snap": "parallel" | "perp" | None, "k": cạnh làm hướng, "a": "p"|"q"}.
   Đã hít thì đầu "a" (neo) giữ t, đầu kia tính lại: giao của đường qua neo, song song / vuông góc với cạnh k,
   với cạnh của nó. Nên kéo, xoay, nhập số đo xong vẫn đúng là song song / vuông góc.
@@ -19,9 +19,11 @@ EDGE_R = 40         # đầu kia cách đường thẳng chứa cạnh <= bấy 
 SNAP_DEG = 10.0     # lệch hướng <= bấy nhiêu độ so với đường đặc biệt thì hít vào
 MAGNET = 15         # kéo đầu đường tới cách chỗ đặc biệt <= bấy nhiêu px thì hít vào
 MID_R = 12          # đầu nét cách trung điểm cạnh <= bấy nhiêu px thì hít vào trung điểm
-NAMES = {"height": "Đường cao", "median": "Trung tuyến", "bisector": "Phân giác", "midline": "Đường trung bình",
+NAMES = {"height": "Đường cao", "median": "Trung tuyến", "bisector": "Phân giác", "diagonal": "Đường chéo",
+         "midline": "Đường trung bình",
          "parallel": "Đoạn song song", "perp": "Đoạn vuông góc", None: "Đoạn thẳng"}
-FEET = {"height": "H", "median": "M", "bisector": "K", None: "E"}      # tên chân đường (AH, AM, AK như SGK)
+# tên chân đường (AH, AM, AK như SGK); đường chéo tới đỉnh nên lấy tên đỉnh (point_names), "E" chỉ là dự phòng
+FEET = {"height": "H", "median": "M", "bisector": "K", "diagonal": "E", None: "E"}
 SPARE = "DEFGNPQRSTUVXYZ"   # tên dự phòng khi tên ưu tiên đã dùng (không lấy H M K: dễ hiểu nhầm loại đường)
 
 
@@ -45,6 +47,9 @@ def special(shape, v, e):
         ap, aq = math.dist(a, p), math.dist(a, q)
         out["median"] = 0.5
         out["bisector"] = ap / (ap + aq)        # chân phân giác chia cạnh đối theo tỉ lệ 2 cạnh kề
+    elif len(shape["pts"]) == 4:                # đường chéo: tới đỉnh đối diện (đầu / cuối cạnh không kề đỉnh v)
+        opp = (v + 2) % 4
+        out["diagonal"] = 1.0 if (e + 1) % 4 == opp else 0.0
     return out
 
 
@@ -107,7 +112,9 @@ def kind(shape, line):
         return line["snap"]
     p, q = ends(shape, line)
     (e1, _), (e2, _) = line["p"], line["q"]
-    if _par_edges(shape, e1, e2) and math.dist(p, _mid(shape, e1)) < 0.5 and math.dist(q, _mid(shape, e2)) < 0.5:
+    # chữ nhật: nối trung điểm 2 cạnh kề cũng là đường trung bình (của tam giác cắt ra bởi đường chéo)
+    if ((_par_edges(shape, e1, e2) or shape["kind"] == "rect") and math.dist(p, _mid(shape, e1)) < 0.5
+            and math.dist(q, _mid(shape, e2)) < 0.5):
         return "midline"
     return line.get("snap")
 
@@ -117,7 +124,7 @@ def point_names(shape):
     đoạn nối 2 cạnh: M, N... Điểm trùng chỗ điểm đã đặt tên (chân trung tuyến M cũng là đầu đường trung bình) dùng
     lại tên đó; tên khác nhau thì không trùng nhau, không trùng tên đỉnh hay tâm O / I."""
     verts = "ABCD"[:len(shape["pts"])]
-    used, named, out = set(verts) | {"O", "I"}, [], []
+    used, named, out = set(verts) | {"O", "I"}, list(zip(shape["pts"], verts)), []   # đầu ở đỉnh (đường chéo): tên đỉnh
 
     def name(pt, pref):
         for p, n in named:
@@ -195,6 +202,8 @@ def _from_vertex(shape, p0, p1):
         v = min(range(n), key=lambda i: math.dist(pts[i], s))
         if math.dist(pts[v], s) > VERTEX_R:
             continue
+        if n == 4 and math.dist(pts[(v + 2) % 4], f) <= VERTEX_R:    # đỉnh -> đỉnh đối diện: đường chéo, tên theo
+            return {"v": v, "e": (v + 1) % 4, "t": 1.0, "snap": "diagonal"}   # chiều vẽ (A -> C là AC)
         for e in range(n):
             if v in (e, (e + 1) % n):
                 continue                              # cạnh đi qua chính đỉnh đó
