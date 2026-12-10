@@ -583,3 +583,51 @@ def test_angles_and_line_lengths_wait_for_all_numbers(monkeypatch):
     _frame(c)
     assert not any("°" in t for t in calls)
     assert line_formula(s, 0, "h_area", c.board.scale, "cm")[1] is None
+
+
+# ---- Góp ý: đường dựng đường tròn tách bạch với bán kính và đường phụ ----
+def test_construction_lines_stop_at_the_center_and_radii_are_separate():
+    from airgeo.geometry.circles import construction
+    A, B, C = TRI_345["pts"]
+    o, R, builds, radii = construction(TRI_345["pts"], "circum", 4)
+    assert [s for s, _ in builds] == [(450, 500), (600, 300), (450, 300)]   # trung điểm 3 cạnh
+    assert all(e == pytest.approx(o) for _, e in builds)                                  # dừng ở O, không kéo dài
+    assert radii == [(o, A)] and math.dist(o, A) == pytest.approx(R)
+    i, r, builds, radii = construction(TRI_345["pts"], "incircle", 4)
+    assert [s for s, _ in builds] == [A, B, C] and all(e == pytest.approx(i) for _, e in builds)
+    assert [tuple(round(x) for x in t) for _, t in radii] == [(500, 500), (600, 400), (420, 340)]    # 3 tiếp điểm
+    assert len(construction(TRI_345["pts"], "incircle", 2)[2]) == 2 and not construction(TRI_345["pts"], "incircle", 2)[3]
+
+
+def test_circumradius_goes_to_a_vertex_without_an_aux_line():
+    from airgeo.geometry.circles import construction
+    _, _, _, radii = construction(TRI_345["pts"], "circum", 4, avoid={0})
+    assert radii[0][1] == TRI_345["pts"][1]
+
+
+def test_aux_lines_fade_while_a_circle_is_being_built():
+    from airgeo.ui.render import LINE_COLOR
+    s = dict(TRI_345, lines=[{"v": 2, "e": 0, "t": 0.5, "snap": "median"}])     # C(600,100) -> M(450,500)
+    c, sel = _selected(s)
+
+    def pink(f):
+        return (f[218:223, 553:558] == LINE_COLOR).all(-1).any()             # điểm (555, 220) trên CM
+    assert pink(_frame(c))
+    sel.show, sel.step = {"incircle"}, 2
+    f = _frame(c)
+    assert not pink(f) and f[218:223, 553:558].any()                          # vẫn thấy, nhưng mờ
+
+
+@pytest.mark.parametrize("which, names", [("incircle", ("I", "r")), ("circum", ("O", "R"))])
+def test_circle_letters_keep_clear_of_aux_lines(monkeypatch, which, names):
+    import airgeo.ui.render as render
+    from airgeo.geometry.extra_lines import ends
+    from airgeo.geometry.hit import _segment_distance
+    s = dict(TRI, lines=[{"v": 0, "e": 1, "t": 0.5, "snap": "bisector"}, {"v": 2, "e": 0, "t": 0.5, "snap": "height"}])
+    c, sel = _selected(s, {which})
+    sel.step = 4
+    at, real = {}, render._value
+    monkeypatch.setattr(render, "_value", lambda img, txt, center, *a: (at.setdefault(txt, center), real(img, txt, center, *a)))
+    _frame(c)
+    for name in names:
+        assert min(_segment_distance(at[name], *ends(s, ln)) for ln in s["lines"]) > 20, name

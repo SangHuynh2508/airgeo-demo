@@ -34,3 +34,26 @@ def touch_point(i, p, q):
     l2 = (q[0] - p[0]) ** 2 + (q[1] - p[1]) ** 2 or 1.0
     t = ((i[0] - p[0]) * (q[0] - p[0]) + (i[1] - p[1]) * (q[1] - p[1])) / l2
     return p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])
+
+
+def construction(pts, which, step, avoid=()):
+    """Các đoạn dựng đường tròn ngoại ("circum") / nội tiếp ("incircle") tới bước step (1..4):
+    (tâm, bán kính, đường dựng [(đầu, tâm)], bán kính vẽ [(tâm, điểm)]) – None nếu tam giác suy biến.
+    Đường dựng (trung trực từ trung điểm cạnh / phân giác từ đỉnh) dừng ở tâm, không kéo dài qua – không chồng lên bán
+    kính. Bán kính chỉ có ở bước 4: ngoại tiếp 1 bán kính tới đỉnh đầu tiên không thuộc avoid (đỉnh có đường phụ),
+    nội tiếp 3 bán kính tới 3 tiếp điểm."""
+    found = circumcircle(pts) if which == "circum" else incircle(pts)
+    if found is None:
+        return None
+    c, r = found
+    if which == "circum":
+        starts = [((p[0] + q[0]) / 2, (p[1] + q[1]) / 2) for p, q in zip(pts, pts[1:] + pts[:1])]
+    else:
+        starts = list(pts)
+    builds = [(s, c) for s in starts[:min(step, 3)]]
+    if step < 4:
+        return c, r, builds, []
+    if which == "circum":
+        v = next((i for i in range(3) if i not in avoid), 0)
+        return c, r, builds, [(c, pts[v])]
+    return c, r, builds, [(c, touch_point(c, p, q)) for p, q in zip(pts, pts[1:] + pts[:1])]

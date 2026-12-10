@@ -11,14 +11,14 @@ import numpy as np
 from airgeo.geometry.construct import complete, edges, known, trap_height
 from airgeo.geometry.extra_lines import describe, ends, handles, kind, point_names
 from airgeo.geometry.formulas import formula, triangle_height
-from airgeo.geometry.hit import bbox, contains, distance_to_shape
+from airgeo.geometry.hit import _segment_distance, bbox, contains, distance_to_shape
 from airgeo.geometry.line_formulas import line_formula, options
 from airgeo.geometry.measure import POLYGONS, centroid, measure
 from airgeo.geometry.rotate import edge_angle
 from airgeo.geometry.shapes import is_right, shape_name
 from airgeo.geometry.units import round_sum, to_units, trim
 from airgeo.gesture.pinch import draw_point
-from airgeo.geometry.circles import circumcircle, incircle, touch_point
+from airgeo.geometry.circles import construction
 from airgeo.tools.select import CIRCLES, HANDLE_R, MENU_W, STEPS
 from airgeo.tracking.hand_tracker import CONNECTIONS
 from airgeo.ui.text import put_text, text_size
@@ -409,6 +409,7 @@ def draw_trash(img, near=False):
 
 
 LINE_COLOR = (255, 140, 230)          # đường phụ học sinh vẽ thêm (tím hồng, BGR) – khác màu hình, góc, công thức
+DIM_LINE_COLOR = (150, 120, 140)      # đường phụ mờ đi khi đang dựng đường tròn (đường dựng nổi lên, không lẫn)
 TICK = 9                              # nửa chiều dài vạch ký hiệu 2 đoạn bằng nhau (trung tuyến)
 
 
@@ -450,13 +451,14 @@ def _past_edge(img, end, p, q, color):
         dashed_line(img, min((p, q), key=lambda x: math.dist(x, end)), end, color)
 
 
-def draw_lines(img, shape, scale=None, unit="cm", selected=False, pick=None):
+def draw_lines(img, shape, scale=None, unit="cm", selected=False, pick=None, dim=False):
     """Đường phụ vẽ thêm trên hình (geometry/extra_lines.py), ký hiệu như SGK: đường cao có ô vuông ở chân H,
     trung tuyến có 2 vạch bằng nhau ở chân M, phân giác có 2 cung bằng nhau ở đỉnh (chân K); đoạn song song có mũi
     tên ">" trên nó và trên cạnh song song, đoạn vuông góc có ô vuông, đường trung bình có vạch ở 2 nửa mỗi cạnh.
     Đầu ngoài cạnh: kéo dài cạnh bằng nét đứt. Hình đang chọn: đầu đường có chấm tròn để cầm kéo dọc cạnh; đường
-    pick (đang chọn) sáng viền và ghi độ dài."""
+    pick (đang chọn) sáng viền và ghi độ dài. dim: đang dựng đường tròn – đường phụ mờ, mảnh."""
     pts, lines = shape.get("pts", []), shape.get("lines", [])
+    col = DIM_LINE_COLOR if dim else LINE_COLOR
     if not lines:
         return
     n, g = len(pts), centroid(pts)
@@ -467,34 +469,34 @@ def draw_lines(img, shape, scale=None, unit="cm", selected=False, pick=None):
         if i == pick:
             cv2.line(img, ip(a), ip(b), SELECT_COLOR, 9, cv2.LINE_AA)
         for e, end in zip(sides, (b,) if "v" in line else (a, b)):
-            _past_edge(img, end, pts[e], pts[(e + 1) % n], LINE_COLOR)
-        cv2.line(img, ip(a), ip(b), LINE_COLOR, 3, cv2.LINE_AA)
+            _past_edge(img, end, pts[e], pts[(e + 1) % n], col)
+        cv2.line(img, ip(a), ip(b), col, 2 if dim else 3, cv2.LINE_AA)
         if "v" in line:
             p, q = pts[line["e"]], pts[(line["e"] + 1) % n]
             if k == "height":
-                foot_mark(img, a, b, p, q, LINE_COLOR)
+                foot_mark(img, a, b, p, q, col)
             elif k == "median":
-                _tick(img, p, b, LINE_COLOR)
-                _tick(img, b, q, LINE_COLOR)
+                _tick(img, p, b, col)
+                _tick(img, b, q, col)
             elif k == "bisector":
-                _arc(img, a, p, b, ANGLE_R + 14, LINE_COLOR)
-                _arc(img, a, b, q, ANGLE_R + 14, LINE_COLOR)
+                _arc(img, a, p, b, ANGLE_R + 14, col)
+                _arc(img, a, b, q, ANGLE_R + 14, col)
         elif k == "midline":
             for m, (e, end) in enumerate(zip(sides, (a, b)), 1):      # 1 vạch ở 2 nửa cạnh này, 2 vạch cạnh kia
-                _tick(img, pts[e], end, LINE_COLOR, m)
-                _tick(img, end, pts[(e + 1) % n], LINE_COLOR, m)
+                _tick(img, pts[e], end, col, m)
+                _tick(img, end, pts[(e + 1) % n], col, m)
         elif k == "parallel":
             c, d = pts[line["k"]], pts[(line["k"] + 1) % n]
             s, t = (a, b) if (b[0] - a[0]) * (d[0] - c[0]) + (b[1] - a[1]) * (d[1] - c[1]) >= 0 else (b, a)
-            _chevron(img, s, t, LINE_COLOR)
-            _chevron(img, c, d, LINE_COLOR)
+            _chevron(img, s, t, col)
+            _chevron(img, c, d, col)
         elif k == "perp":
             e = line["k"]
             top, foot = (a, b) if e == line["q"][0] else (b, a)
-            foot_mark(img, top, foot, pts[e], pts[(e + 1) % n], LINE_COLOR)
+            foot_mark(img, top, foot, pts[e], pts[(e + 1) % n], col)
         if selected:
             for _, h in handles(shape, line):
-                cv2.circle(img, ip(h), 8, LINE_COLOR, -1, cv2.LINE_AA)
+                cv2.circle(img, ip(h), 8, col, -1, cv2.LINE_AA)
         # tên đầu mút trên cạnh: phía trong hình, lệch dọc cạnh khỏi đường – phía ngoài là chỗ số đo cạnh
         for e, end, other, name in zip(sides, (b,) if "v" in line else (a, b), (a,) if "v" in line else (b, a),
                                        names[-1:] if "v" in line else names):
@@ -505,7 +507,7 @@ def draw_lines(img, shape, scale=None, unit="cm", selected=False, pick=None):
                 nx, ny = -nx, -ny
             along = (other[0] - end[0]) * ux + (other[1] - end[1]) * uy
             side = (-1 if along > 0 else 1) if abs(along) > 5 else (1 if math.dist(end, q) >= math.dist(end, p) else -1)
-            _value(img, name, (end[0] + nx * 22 + ux * 18 * side, end[1] + ny * 22 + uy * 18 * side), LINE_COLOR)
+            _value(img, name, (end[0] + nx * 22 + ux * 18 * side, end[1] + ny * 22 + uy * 18 * side), col)
         if i == pick and scale:                                        # độ dài đường đang chọn, giữa đường
             ux, uy = _unit_vec(a, b)
             _value(img, trim(to_units(math.dist(a, b), unit, scale)),
@@ -515,60 +517,53 @@ def draw_lines(img, shape, scale=None, unit="cm", selected=False, pick=None):
 CIRCLE_COLOR = (255, 190, 70)         # đường tròn ngoại / nội tiếp và các bước dựng (xanh da trời, BGR)
 
 
-def _through(img, m, d, target, color):
-    """Đường nét đứt qua m theo hướng d, đủ dài để đi qua target (tâm O / I) thêm 40 px, phía kia 30 px."""
-    s = (target[0] - m[0]) * d[0] + (target[1] - m[1]) * d[1]
-    a, b = min(-30.0, s - 40), max(30.0, s + 40)
-    dashed_line(img, (m[0] + d[0] * a, m[1] + d[1] * a), (m[0] + d[0] * b, m[1] + d[1] * b), color)
-
-
 def draw_circle_steps(img, shape, which, step):
     """Dựng đường tròn ngoại tiếp ("circum") / nội tiếp ("incircle") tam giác tới bước step (1..STEPS), như SGK:
     ngoại tiếp – bước 1..3 lần lượt trung trực AB, BC, CA (ô vuông ở trung điểm, vạch đoạn bằng nhau), từ bước 2 có
     giao điểm O (3 đường đồng quy), bước 4 đường tròn tâm O bán kính R = OA;
     nội tiếp – bước 1..3 phân giác góc A, B, C (2 cung bằng nhau), giao điểm I, bước 4 hạ vuông góc từ I xuống 3
-    cạnh (tiếp điểm, ô vuông) và đường tròn tâm I bán kính r. Trả về khung đường tròn khi đã vẽ (công thức tránh)."""
+    cạnh (tiếp điểm, ô vuông) và đường tròn tâm I bán kính r. Trả về khung đường tròn khi đã vẽ (công thức tránh).
+    Tách bạch (góp ý giảng viên): đường dựng nét đứt chỉ từ trung điểm / đỉnh tới tâm, bán kính nét liền có chữ R / r
+    ngay trên nó, R kẻ tới đỉnh không có đường phụ (geometry/circles.construction)."""
     pts, col = shape["pts"], CIRCLE_COLOR
-    found = circumcircle(pts) if which == "circum" else incircle(pts)
+    found = construction(pts, which, step, {ln["v"] for ln in shape.get("lines", []) if "v" in ln})
     if found is None:
         return None
-    c, r = found
-    for i in range(min(step, 3)):
+    c, r, builds, radii = found
+    segs = [ends(shape, ln) for ln in shape.get("lines", [])] + builds + radii + list(zip(pts, pts[1:] + pts[:1]))
+
+    def free(cands):                                                # chỗ đặt chữ xa mọi nét nhất (không đè đường phụ)
+        return max(cands, key=lambda p: min(_segment_distance(p, a, b) for a, b in segs))
+    for i, (s, _) in enumerate(builds):
         p, q = pts[i], pts[(i + 1) % 3]
-        if which == "circum":                                       # trung trực cạnh pq
-            m = ((p[0] + q[0]) / 2, (p[1] + q[1]) / 2)
+        dashed_line(img, s, c, col)
+        if which == "circum":                                       # trung trực cạnh pq: ô vuông phía đi tới O
             ux, uy = _unit_vec(p, q)
             nx, ny = -uy, ux
-            o = pts[(i + 2) % 3]                                    # ô vuông quay vào phía trong tam giác
-            if nx * (o[0] - m[0]) + ny * (o[1] - m[1]) < 0:
+            o = c if math.dist(s, c) > 1 else pts[(i + 2) % 3]      # vuông: O nằm ngay trung điểm cạnh huyền
+            if nx * (o[0] - s[0]) + ny * (o[1] - s[1]) < 0:
                 nx, ny = -nx, -ny
-            _through(img, m, (nx, ny), c, col)
-            right_mark(img, m, q, (m[0] + nx * 20, m[1] + ny * 20), col, 10)
-            _tick(img, p, m, col, i + 1)
-            _tick(img, m, q, col, i + 1)
+            right_mark(img, s, q, (s[0] + nx * 20, s[1] + ny * 20), col, 10)
+            _tick(img, p, s, col, i + 1)
+            _tick(img, s, q, col, i + 1)
         else:                                                       # phân giác góc tại đỉnh i
-            v, prev = pts[i], pts[i - 1]
-            dx, dy = _unit_vec(v, c)
-            _through(img, v, (dx, dy), c, col)
-            _arc(img, v, prev, c, ANGLE_R + 10 + 4 * i, col)
-            _arc(img, v, c, q, ANGLE_R + 10 + 4 * i, col)
+            _arc(img, s, pts[i - 1], c, ANGLE_R + 10 + 4 * i, col)
+            _arc(img, s, c, q, ANGLE_R + 10 + 4 * i, col)
     if step >= 2:
         cv2.circle(img, ip(c), 5, col, -1, cv2.LINE_AA)
-        _value(img, "O" if which == "circum" else "I", (c[0] + 18, c[1] - 18), col)
+        _value(img, "O" if which == "circum" else "I",
+               free([(c[0] + dx * 20, c[1] + dy * 20) for dx in (-1, 1) for dy in (-1, 1)]), col)
     if step < STEPS:
         return None
-    if which == "circum":
-        dashed_line(img, c, pts[0], col)
-        m = ((c[0] + pts[0][0]) / 2, (c[1] + pts[0][1]) / 2)
-        _value(img, "R", (m[0], m[1] - 18), col)
-    else:
-        for i in range(3):
-            p, q = pts[i], pts[(i + 1) % 3]
-            t = touch_point(c, p, q)
-            dashed_line(img, c, t, col)
-            foot_mark(img, c, t, p, q, col)
-            if i == 2:
-                _value(img, "r", ((c[0] + t[0]) / 2 + 14, (c[1] + t[1]) / 2 - 14), col)
+    for i, (a, b) in enumerate(radii):
+        cv2.line(img, ip(a), ip(b), col, 2, cv2.LINE_AA)
+        if which == "incircle":
+            foot_mark(img, a, b, pts[i], pts[(i + 1) % 3], col)
+    spots = []                                                      # chữ R / r cạnh giữa 1 bán kính
+    for a, b in radii:
+        ux, uy = _unit_vec(a, b)
+        spots += [((a[0] + b[0]) / 2 + uy * k, (a[1] + b[1]) / 2 - ux * k) for k in (-16, 16)]
+    _value(img, "R" if which == "circum" else "r", free(spots), col)
     cv2.circle(img, ip(c), int(round(r)), col, 2, cv2.LINE_AA)
     return c[0] - r, c[1] - r, c[0] + r, c[1] + r
 
@@ -586,8 +581,9 @@ def draw_tool_overlay(img, ctl):
     sel = tool.selected if ctl.tool == "select" else None
     hov = getattr(tool, "hovered", None) if ctl.tool == "erase" else None
     for shape in b.shapes:
+        building = shape["id"] == sel and shape["kind"] == "triangle" and bool(tool.show & set(CIRCLES))
         draw_lines(img, shape, b.scale if complete(shape) else None, b.unit, shape["id"] == sel,
-                   tool.line(shape) if shape["id"] == sel else None)
+                   tool.line(shape) if shape["id"] == sel else None, building)
         if shape["id"] == sel:
             _draw_selected(img, ctl, tool, shape)
             continue
